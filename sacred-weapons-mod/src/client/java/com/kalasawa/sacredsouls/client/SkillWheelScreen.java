@@ -10,7 +10,7 @@ import com.kalasawa.sacredsouls.skill.Skill;
 import com.kalasawa.sacredsouls.spirit.Spirit;
 
 /**
- * Hold the skill key: a ring of the eight spirit skills, pixel style. Point at one and let go to pick it.
+ * Hold the skill key: a ring of the bound spirit's four skills (or the eight spirit skills), pixel style. Point at one and let go to pick it.
  * The Spirit King's own skill sits in the middle.
  */
 public class SkillWheelScreen extends Screen {
@@ -22,6 +22,9 @@ public class SkillWheelScreen extends Screen {
 	private static final int SEGMENT_LOCKED = 0xA00A0A0C;
 
 	private final List<Skill> available;
+	/** The skills round the ring: a spirit's four (its own, then the three branches), or all eight spirit skills. */
+	private final List<Skill> ring = new java.util.ArrayList<>();
+	private final double seg;
 	private Skill hovered;
 	/** Cached strips {left, top, right, color}, relative to the centre. */
 	private List<int[]> shape;
@@ -32,6 +35,15 @@ public class SkillWheelScreen extends Screen {
 		super(Component.translatable("gui.sacredsouls.skill_wheel"));
 		this.available = SkillClient.available();
 		this.hovered = SkillClient.current();
+		Spirit bound = SacredSoulsClient.localSoul().spirit();
+		if (bound != null && !available.contains(Skill.KING)) {
+			ring.addAll(Skill.kit(bound));
+		} else {
+			for (Spirit spirit : Spirit.values()) {
+				ring.add(Skill.of(spirit));
+			}
+		}
+		this.seg = 360.0 / ring.size();
 	}
 
 	@Override
@@ -55,13 +67,13 @@ public class SkillWheelScreen extends Screen {
 		}
 	}
 
-	private static Skill skillAt(int index) {
-		return Skill.of(Spirit.values()[index]);
+	private Skill skillAt(int index) {
+		return ring.get(index);
 	}
 
 	/** Segment under an angle measured clockwise from straight up. */
-	private static int segment(double degrees) {
-		return (int) Math.floor(((degrees + 22.5) % 360 + 360) % 360 / 45.0);
+	private int segment(double degrees) {
+		return Math.min(ring.size() - 1, (int) Math.floor(((degrees + seg / 2) % 360 + 360) % 360 / seg));
 	}
 
 	private static double angleOf(double dx, double dy) {
@@ -81,7 +93,7 @@ public class SkillWheelScreen extends Screen {
 		} else if (distance > 6) {
 			hovered = skillAt(segment(angleOf(mx, my)));
 		}
-		int hoverIndex = hovered != null && hovered.spirit != null ? hovered.spirit.ordinal() : -1;
+		int hoverIndex = hovered == null ? -1 : ring.indexOf(hovered);
 
 		// The ring and the middle disc, as pixel cells merged into horizontal strips. The strips only
 		// change when the pointed segment changes, so they are built once and reused every frame.
@@ -96,9 +108,9 @@ public class SkillWheelScreen extends Screen {
 		if (available.contains(Skill.KING)) {
 			drawIcon(graphics, Skill.KING, cx, cy - 6, true);
 		}
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < ring.size(); i++) {
 			Skill skill = skillAt(i);
-			double angle = Math.toRadians(i * 45.0);
+			double angle = Math.toRadians(i * seg);
 			double r = (INNER + OUTER) / 2.0 + (i == hoverIndex ? 5 : 0);
 			int x = cx + (int) Math.round(Math.sin(angle) * r);
 			int y = cy - (int) Math.round(Math.cos(angle) * r);
@@ -111,7 +123,9 @@ public class SkillWheelScreen extends Screen {
 			Component state;
 			if (!available.contains(hovered)) {
 				state = hovered.spirit == null ? Component.translatable("gui.sacredsouls.skill_king_only")
-						: Component.translatable("gui.sacredsouls.skill_needs", hovered.spirit.displayName());
+						: hovered.branch != null ? Component.translatable("gui.sacredsouls.skill_needs_branch",
+								com.kalasawa.sacredsouls.item.ModItems.BRANCH_ITEMS.get(hovered.spirit).get(hovered.branch).getName())
+						: Component.translatable("gui.sacredsouls.skill_needs_branches", hovered.spirit.displayName());
 			} else {
 				long left = SkillClient.remaining(hovered);
 				state = left > 0 ? Component.translatable("gui.sacredsouls.skill_wait", SkillClient.seconds(left))
@@ -157,8 +171,8 @@ public class SkillWheelScreen extends Screen {
 		if (d < inner || d > outer) {
 			return 0;
 		}
-		double offset = ((angle + 22.5) % 45 + 45) % 45;
-		if (offset < 2.0 || offset > 43.0) {
+		double offset = ((angle + seg / 2) % seg + seg) % seg;
+		if (offset < 2.0 || offset > seg - 2.0) {
 			return 0; // The thin gap between segments.
 		}
 		boolean unlocked = available.contains(skillAt(index));

@@ -57,7 +57,7 @@ public final class FxStage {
 		cmd(String.format(Locale.ROOT,
 				"summon minecraft:item_display %.3f %.3f %.3f {Tags:[\"%s\",\"%s\",\"%s_%s\"],"
 						+ "item:{id:\"minecraft:paper\",count:1,components:{\"minecraft:item_model\":\"sacredsouls:%s\"}},"
-						+ "item_display:\"none\",billboard:\"%s\",brightness:{sky:15,block:15},view_range:4f,transformation:%s}",
+						+ "item_display:\"none\",teleport_duration:2,billboard:\"%s\",brightness:{sky:15,block:15},view_range:4f,transformation:%s}",
 				at.x, at.y, at.z, TAG, tag, tag, name, model, billboard ? "center" : "fixed", transformation(q, offset, sx, sy, sz)));
 	}
 
@@ -80,6 +80,19 @@ public final class FxStage {
 
 	public void move(String name, float[] q, Vec3 offset, double scale, int ticks) {
 		move(name, q, offset, scale, scale, scale, ticks);
+	}
+
+	/** Moves a model's entity to a new spot (smoothly, over two ticks), keeping its rotation, offset and scale. */
+	public void teleport(String name, Vec3 at) {
+		if (born.containsKey(name)) {
+			cmd(String.format(Locale.ROOT, "tp @e[tag=%s_%s,limit=1] %.3f %.3f %.3f", tag, name, at.x, at.y, at.z));
+		}
+	}
+
+	/** Turned so the model's +x points along any direction, up and down included. */
+	public static float[] pointing(Vec3 direction) {
+		double flat = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+		return mul(yaw(-Math.atan2(direction.z, direction.x)), axis(0, 0, 1, Math.atan2(direction.y, flat)));
 	}
 
 	/** Runs something a number of ticks from now, as long as the stage lives. */

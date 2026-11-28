@@ -137,6 +137,25 @@ public final class SoulData {
 		spirit = value == null ? "" : value.id + ":" + level;
 	}
 
+	/** Whether this branch of the spirit has been devoured. It only counts while that spirit is bound. */
+	public boolean hasBranch(Spirit value, com.kalasawa.sacredsouls.spirit.Branch branch) {
+		return value != null && devoured.contains(branch.key(value));
+	}
+
+	/** Whether all three branches of the bound spirit are devoured, which unlocks the spirit's own skill. */
+	public boolean allBranches() {
+		Spirit bound = spirit();
+		if (bound == null) {
+			return false;
+		}
+		for (com.kalasawa.sacredsouls.spirit.Branch branch : com.kalasawa.sacredsouls.spirit.Branch.values()) {
+			if (!hasBranch(bound, branch)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	public SoulTitle soulTitle() {
 		return SoulTitle.byId(title);
 	}

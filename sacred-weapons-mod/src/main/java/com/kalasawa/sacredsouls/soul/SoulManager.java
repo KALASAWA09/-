@@ -119,6 +119,39 @@ public final class SoulManager {
 		return true;
 	}
 
+	/** Devours a branch fragment. It must match the bound spirit; a branch already held turns into essence. */
+	public static boolean devourBranch(ServerPlayer player, Spirit spirit, com.kalasawa.sacredsouls.spirit.Branch branch) {
+		SoulData data = get(player).copy();
+		if (data.isSoulless()) {
+			say(player, msg("soulless_cant_devour").withStyle(ChatFormatting.RED));
+			return false;
+		}
+		Spirit current = data.spirit();
+		if (current != spirit) {
+			say(player, msg(current == null ? "branch_needs_spirit" : "branch_wrong_spirit", spirit.displayName()).withStyle(ChatFormatting.RED));
+			return false;
+		}
+		int gain = 0;
+		if (data.hasBranch(spirit, branch)) {
+			gain = essenceGain(data, 3);
+			data.essence += gain;
+		} else {
+			data.devoured.add(branch.key(spirit));
+		}
+		set(player, data);
+		afterDevour(player);
+		if (gain > 0) {
+			say(player, msg("devour_again", com.kalasawa.sacredsouls.item.ModItems.BRANCH_ITEMS.get(spirit).get(branch).getName(), gain).withStyle(ChatFormatting.AQUA));
+		} else {
+			say(player, msg("branch_bound", spirit.displayName(), branch.displayName()).withStyle(ChatFormatting.AQUA));
+			if (data.allBranches()) {
+				say(player, msg("branch_all", spirit.displayName(), com.kalasawa.sacredsouls.skill.Skill.of(spirit).displayName()).withStyle(ChatFormatting.GOLD));
+			}
+		}
+		com.kalasawa.sacredsouls.skill.SkillHandler.sync(player);
+		return true;
+	}
+
 	/** Swallow, then 2 seconds of darkness with a heartbeat. */
 	private static void afterDevour(ServerPlayer player) {
 		ServerLevel level = (ServerLevel) player.level();
