@@ -63,6 +63,12 @@ final class AuraRenderer {
 				context.worldState().cameraRenderState.pos));
 	}
 
+	/** Puts an aura on an entity straight from the client, as the server's packet would (used by the render test). */
+	static void show(int entityId, String element, int ticks) {
+		Minecraft client = Minecraft.getInstance();
+		WORN.put(entityId, new Worn(element, client.level.getGameTime(), ticks));
+	}
+
 	private static void render(PoseStack pose, SubmitNodeCollector collector, Vec3 camera) {
 		Minecraft client = Minecraft.getInstance();
 		if (client.level == null || WORN.isEmpty()) {
