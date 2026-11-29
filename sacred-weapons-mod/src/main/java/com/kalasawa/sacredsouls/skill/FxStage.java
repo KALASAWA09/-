@@ -25,6 +25,8 @@ public final class FxStage {
 	/** When each model was summoned, so a move in the same tick waits for the clients to know it. */
 	private final Map<String, Long> born = new HashMap<>();
 	private final List<Object[]> pending = new ArrayList<>();
+	/** Bumped by every plain move, so a tween still running on that model stops where the new move takes over. */
+	private final Map<String, Integer> generation = new HashMap<>();
 
 	public FxStage(ServerLevel level) {
 		this.level = level;
@@ -67,6 +69,11 @@ public final class FxStage {
 
 	/** Moves a model to a new rotation, offset and scale over the given ticks. */
 	public void move(String name, float[] q, Vec3 offset, double sx, double sy, double sz, int ticks) {
+		generation.merge(name, 1, Integer::sum);
+		rawMove(name, q, offset, sx, sy, sz, ticks);
+	}
+
+	private void rawMove(String name, float[] q, Vec3 offset, double sx, double sy, double sz, int ticks) {
 		String command = String.format(Locale.ROOT,
 				"data merge entity @e[tag=%s_%s,limit=1] {start_interpolation:0,interpolation_duration:%d,transformation:%s}",
 				tag, name, Math.max(0, ticks), transformation(q, offset, sx, sy, sz));
@@ -80,6 +87,75 @@ public final class FxStage {
 
 	public void move(String name, float[] q, Vec3 offset, double scale, int ticks) {
 		move(name, q, offset, scale, scale, scale, ticks);
+	}
+
+	// ---------------------------------------------------------------- eased motion
+
+	/** Ease curves: how far along (0..1) a tween is at a time t (0..1). */
+	public interface Ease {
+		double at(double t);
+	}
+
+	public static final Ease LINEAR = t -> t;
+	/** Fast start, soft landing. */
+	public static final Ease OUT = t -> 1 - Math.pow(1 - t, 3);
+	/** Soft start, fast end. */
+	public static final Ease IN = t -> t * t * t;
+	public static final Ease IN_OUT = t -> t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+	/** Shoots a little past the end and settles back: things pop into being instead of sliding. */
+	public static final Ease OUT_BACK = t -> {
+		double c = 1.9;
+		return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+	};
+	/** Pulls back a little before going: things wind up before they vanish. */
+	public static final Ease IN_BACK = t -> {
+		double c = 1.9;
+		return (c + 1) * t * t * t - c * t * t;
+	};
+
+	/**
+	 * Moves a model from one pose to another along an ease curve. The displays only move in straight lines, so the
+	 * curve is laid down as short straight pieces, one every two ticks. A plain {@link #move} stops it.
+	 */
+	public void tween(String name, float[] q0, Vec3 o0, double s0, float[] q1, Vec3 o1, double s1, int ticks, Ease ease) {
+		int gen = generation.merge(name, 1, Integer::sum);
+		int pieces = Math.max(1, ticks / 2);
+		for (int i = 1; i <= pieces; i++) {
+			int from = (i - 1) * ticks / pieces;
+			int to = i * ticks / pieces;
+			double u = ease.at((double) to / ticks);
+			float[] q = nlerp(q0, q1, u);
+			Vec3 o = o0.add(o1.subtract(o0).scale(u));
+			double sc = Math.max(0.001, s0 + (s1 - s0) * u);
+			int length = to - from;
+			Runnable piece = () -> {
+				if (generation.getOrDefault(name, 0) == gen) {
+					rawMove(name, q, o, sc, sc, sc, length);
+				}
+			};
+			if (from == 0) {
+				piece.run();
+			} else {
+				later(from, piece);
+			}
+		}
+	}
+
+	/** Blends two rotations, the short way round. */
+	public static float[] nlerp(float[] a, float[] b, double u) {
+		double dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+		double sign = dot < 0 ? -1 : 1;
+		double[] r = new double[4];
+		double len = 0;
+		for (int i = 0; i < 4; i++) {
+			r[i] = a[i] * (1 - u) + b[i] * sign * u;
+			len += r[i] * r[i];
+		}
+		len = Math.sqrt(len);
+		if (len < 1.0E-6) {
+			return b.clone();
+		}
+		return new float[] {(float) (r[0] / len), (float) (r[1] / len), (float) (r[2] / len), (float) (r[3] / len)};
 	}
 
 	/** Moves a model's entity to a new spot (smoothly, over two ticks), keeping its rotation, offset and scale. */
@@ -158,7 +234,14 @@ public final class FxStage {
 				a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
 	}
 
+	/**
+	 * The client turns every item display's model half a turn round the vertical before drawing it. Undoing that
+	 * here keeps the Blockbench models the right way round: front (-z) ahead and +x along the direction given.
+	 */
+	private static final float[] UNDO_DISPLAY_FLIP = yaw(Math.PI);
+
 	private static String transformation(float[] q, Vec3 t, double sx, double sy, double sz) {
+		q = mul(q, UNDO_DISPLAY_FLIP);
 		return String.format(Locale.ROOT,
 				"{left_rotation:[%.5ff,%.5ff,%.5ff,%.5ff],right_rotation:[0f,0f,0f,1f],translation:[%.3ff,%.3ff,%.3ff],scale:[%.3ff,%.3ff,%.3ff]}",
 				q[0], q[1], q[2], q[3], t.x, t.y, t.z, Math.max(0.001, sx), Math.max(0.001, sy), Math.max(0.001, sz));
