@@ -507,7 +507,21 @@ public final class SkillHandler {
 				show = null;
 			}
 			BLOOD.remove(player.getUUID());
+			if (skill.branch == Branch.GUARD) {
+				sendAura(null, 0);
+			}
 			fx.killAll();
+		}
+
+		/** Tells everyone nearby that the caster wears (or, with 0 ticks, no longer wears) an animated aura. */
+		void sendAura(Spirit element, int ticks) {
+			com.kalasawa.sacredsouls.network.AuraPayload payload = new com.kalasawa.sacredsouls.network.AuraPayload(
+					player.getId(), element == null ? "" : element.id, ticks);
+			for (ServerPlayer other : level.players()) {
+				if (other.distanceTo(player) <= 128 && ServerPlayNetworking.canSend(other, com.kalasawa.sacredsouls.network.AuraPayload.TYPE)) {
+					ServerPlayNetworking.send(other, payload);
+				}
+			}
 		}
 
 		void tick() {
@@ -1585,11 +1599,9 @@ public final class SkillHandler {
 			Vec3 at = player.position();
 			int step = age - castTicks;
 			double size = 2.0;
-			double facing = facingTurn();
 			if (age == 0) {
-				// The model's ground sits 1.5 model units below its centre, so lift it by 1.5 x scale.
-				fx.model("aura", "aura_" + lead.id, at, FxStage.yaw(facing - 1.2), new Vec3(0, 0.15, 0), 0.1);
-				fx.tween("aura", FxStage.yaw(facing - 1.2), new Vec3(0, 0.15, 0), 0.1, FxStage.yaw(facing), new Vec3(0, 1.5 * size, 0), size, castTicks + 2, FxStage.OUT_BACK);
+				// The aura itself is drawn and animated by the clients, fixed to the caster (see AuraPayload).
+				sendAura(lead, castTicks + AURA_TICKS);
 				for (int r = 1; r < elems.size(); r++) {
 					for (int k = 0; k < 4; k++) {
 						Vec3 o = orbitAt(r - 1, k, 0);
@@ -1603,15 +1615,6 @@ public final class SkillHandler {
 				sound(level, at, SoundEvents.ELDER_GUARDIAN_CURSE, 0.5f, 1.5f);
 				Effects.give(player, "resistance", 1, castTicks + AURA_TICKS);
 				Effects.give(player, "absorption", 1, castTicks + AURA_TICKS);
-			}
-			fx.teleport("aura", at);
-			// Turning with the caster (wings stay on the back), swaying, breathing and bobbing, every two ticks.
-			if (step >= 2 && step < AURA_TICKS - 10 && step % 2 == 0) {
-				double breathe = 1 + Math.sin(step * 0.13) * 0.035 + (step - auraFlare < 6 ? 0.12 : 0);
-				double s = size * breathe;
-				double bob = Math.sin(step * 0.09) * 0.08;
-				float[] q = FxStage.mul(FxStage.yaw(facing + Math.sin(step * 0.05) * 0.06), FxStage.axis(1, 0, 0, Math.sin(step * 0.07) * 0.03));
-				fx.move("aura", q, new Vec3(0, 1.5 * s + bob, 0), s, 2);
 			}
 			if (fused() && age % 2 == 0) {
 				for (int r = 1; r < elems.size(); r++) {
@@ -1642,7 +1645,6 @@ public final class SkillHandler {
 				sound(level, at, SoundEvents.WARDEN_HEARTBEAT, 1.2f, 1.3f);
 			}
 			if (step == AURA_TICKS - 10) {
-				fx.tween("aura", FxStage.yaw(facing), new Vec3(0, 1.5 * size, 0), size, FxStage.yaw(facing + 1.4), new Vec3(0, 0.15, 0), 0.1, 10, FxStage.IN_BACK);
 				for (int r = 1; r < elems.size(); r++) {
 					for (int k = 0; k < 4; k++) {
 						Vec3 o = orbitAt(r - 1, k, step);

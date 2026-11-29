@@ -46,6 +46,7 @@ public class SacredSoulsClient implements ClientModInitializer {
 		openSoul = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.sacredsouls.open_soul", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, category));
 		SkillClient.init(category);
 		KingEffects.init();
+		AuraRenderer.init();
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (client.player == null) {

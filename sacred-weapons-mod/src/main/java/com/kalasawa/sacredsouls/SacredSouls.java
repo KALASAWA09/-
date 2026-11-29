@@ -51,6 +51,7 @@ public class SacredSouls implements ModInitializer {
 		PayloadTypeRegistry.playC2S().register(SkillCastPayload.TYPE, SkillCastPayload.CODEC);
 		PayloadTypeRegistry.playS2C().register(SkillCooldownPayload.TYPE, SkillCooldownPayload.CODEC);
 		PayloadTypeRegistry.playS2C().register(com.kalasawa.sacredsouls.network.KingCastPayload.TYPE, com.kalasawa.sacredsouls.network.KingCastPayload.CODEC);
+		PayloadTypeRegistry.playS2C().register(com.kalasawa.sacredsouls.network.AuraPayload.TYPE, com.kalasawa.sacredsouls.network.AuraPayload.CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(SoulActionPayload.TYPE, (payload, context) -> {
 			if (payload.action() == SoulActionPayload.UPGRADE) {
