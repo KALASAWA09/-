@@ -39,7 +39,13 @@ final class AuraRenderer {
 
 	private static final Map<Integer, Worn> WORN = new HashMap<>();
 	private static final Map<String, ItemStack> STACKS = new HashMap<>();
-	private static final ItemStackRenderState STATE = new ItemStackRenderState();
+	/**
+	 * One render state per part model. The collector keeps a reference to a state's quads until the frame is drawn,
+	 * so a state must never be refilled with another model in the same frame (sharing one state made every part
+	 * draw as whichever model was resolved last).
+	 */
+	private static final Map<String, ItemStackRenderState> STATES = new HashMap<>();
+	private static final java.util.Set<String> RESOLVED = new java.util.HashSet<>();
 	private static final int FULL_BRIGHT = 0xF000F0;
 	private static final int GROW = 12;
 	private static final int FADE = 10;
@@ -77,6 +83,7 @@ final class AuraRenderer {
 			}
 			return;
 		}
+		RESOLVED.clear();
 		float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		long now = client.level.getGameTime();
 		for (Iterator<Map.Entry<Integer, Worn>> it = WORN.entrySet().iterator(); it.hasNext();) {
@@ -126,12 +133,16 @@ final class AuraRenderer {
 			if (bone.model() == null) {
 				continue;
 			}
-			ItemStack stack = STACKS.computeIfAbsent(bone.model(), id -> {
-				ItemStack s = new ItemStack(Items.PAPER);
-				s.set(DataComponents.ITEM_MODEL, SacredSouls.id(id));
-				return s;
-			});
-			Minecraft.getInstance().getItemModelResolver().updateForTopItem(STATE, stack, ItemDisplayContext.NONE, Minecraft.getInstance().level, null, 0);
+			ItemStackRenderState state = STATES.computeIfAbsent(bone.model(), id -> new ItemStackRenderState());
+			if (RESOLVED.add(bone.model())) {
+				// Resolved once a frame, so a resource reload still reaches the aura.
+				ItemStack stack = STACKS.computeIfAbsent(bone.model(), id -> {
+					ItemStack s = new ItemStack(Items.PAPER);
+					s.set(DataComponents.ITEM_MODEL, SacredSouls.id(id));
+					return s;
+				});
+				Minecraft.getInstance().getItemModelResolver().updateForTopItem(state, stack, ItemDisplayContext.NONE, Minecraft.getInstance().level, null, 0);
+			}
 			pose.pushPose();
 			// Item space is model pixels / 16, centred on the block: move into pixels, apply the bone, move back.
 			pose.translate(-0.5f, -0.5f, -0.5f);
@@ -139,7 +150,7 @@ final class AuraRenderer {
 			pose.mulPose(world[i]);
 			pose.scale(16f, 16f, 16f);
 			pose.translate(0.5f, 0.5f, 0.5f);
-			STATE.submit(pose, collector, FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
+			state.submit(pose, collector, FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
 			pose.popPose();
 		}
 	}
