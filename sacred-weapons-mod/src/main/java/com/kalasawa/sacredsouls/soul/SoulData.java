@@ -144,16 +144,60 @@ public final class SoulData {
 
 	/** Whether all three branches of the bound spirit are devoured, which unlocks the spirit's own skill. */
 	public boolean allBranches() {
-		Spirit bound = spirit();
-		if (bound == null) {
+		return allBranches(spirit());
+	}
+
+	public boolean allBranches(Spirit value) {
+		if (value == null) {
 			return false;
 		}
 		for (com.kalasawa.sacredsouls.spirit.Branch branch : com.kalasawa.sacredsouls.spirit.Branch.values()) {
-			if (!hasBranch(bound, branch)) {
+			if (!hasBranch(value, branch)) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/** Most spirits one soul can hold. All eight is the Spirit King's place. */
+	public static final int MAX_SPIRITS = 7;
+	/** Spirits devoured after the first are remembered in {@link #devoured} as "bound:<id>", in binding order. */
+	public static final String BOUND_PREFIX = "bound:";
+
+	/** Every spirit the soul holds, the core (the first bound) first, then the others in the order they were bound. */
+	public List<Spirit> spirits() {
+		List<Spirit> list = new ArrayList<>();
+		Spirit core = spirit();
+		if (core == null) {
+			return list;
+		}
+		list.add(core);
+		for (String entry : devoured) {
+			if (entry.startsWith(BOUND_PREFIX)) {
+				Spirit extra = Spirit.byId(entry.substring(BOUND_PREFIX.length()));
+				if (extra != null && !list.contains(extra)) {
+					list.add(extra);
+				}
+			}
+		}
+		return list;
+	}
+
+	/** The spirits that join a fused branch skill: every held spirit whose fragment of that branch was devoured. */
+	public List<Spirit> fusion(com.kalasawa.sacredsouls.spirit.Branch branch) {
+		List<Spirit> list = new ArrayList<>();
+		for (Spirit value : spirits()) {
+			if (hasBranch(value, branch)) {
+				list.add(value);
+			}
+		}
+		return list;
+	}
+
+	/** Lets go of every spirit, the core included. */
+	public void clearSpirits() {
+		spirit = "";
+		devoured.removeIf(entry -> entry.startsWith(BOUND_PREFIX));
 	}
 
 	public SoulTitle soulTitle() {

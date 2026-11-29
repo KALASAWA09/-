@@ -35,9 +35,18 @@ public class SkillWheelScreen extends Screen {
 		super(Component.translatable("gui.sacredsouls.skill_wheel"));
 		this.available = SkillClient.available();
 		this.hovered = SkillClient.current();
-		Spirit bound = SacredSoulsClient.localSoul().spirit();
-		if (bound != null && !available.contains(Skill.KING)) {
-			ring.addAll(Skill.kit(bound));
+		com.kalasawa.sacredsouls.soul.SoulData soul = SacredSoulsClient.localSoul();
+		List<Spirit> held = soul.spirits();
+		if (!held.isEmpty() && !available.contains(Skill.KING)) {
+			// Three branch slots, each led by the first held spirit that has that branch (the core while none has),
+			// then the original skill of every held spirit.
+			for (com.kalasawa.sacredsouls.spirit.Branch branch : com.kalasawa.sacredsouls.spirit.Branch.values()) {
+				List<Spirit> members = soul.fusion(branch);
+				ring.add(Skill.of(members.isEmpty() ? held.get(0) : members.get(0), branch));
+			}
+			for (Spirit spirit : held) {
+				ring.add(Skill.of(spirit));
+			}
 		} else {
 			for (Spirit spirit : Spirit.values()) {
 				ring.add(Skill.of(spirit));
@@ -130,6 +139,16 @@ public class SkillWheelScreen extends Screen {
 				long left = SkillClient.remaining(hovered);
 				state = left > 0 ? Component.translatable("gui.sacredsouls.skill_wait", SkillClient.seconds(left))
 						: Component.translatable("gui.sacredsouls.skill_ready");
+				if (hovered.branch != null) {
+					List<Spirit> members = SacredSoulsClient.localSoul().fusion(hovered.branch);
+					if (members.size() > 1) {
+						net.minecraft.network.chat.MutableComponent line = com.kalasawa.sacredsouls.skill.Fusion.tier(members.size()).copy().append(" · ");
+						for (int i = 0; i < members.size(); i++) {
+							line.append(i == 0 ? Component.empty() : Component.literal(" + ")).append(members.get(i).displayName());
+						}
+						graphics.drawCenteredString(this.font, line, cx, textY + 22, 0xFFFFC860);
+					}
+				}
 			}
 			graphics.drawCenteredString(this.font, state, cx, textY + 11, 0xFFD8D8E0);
 		}

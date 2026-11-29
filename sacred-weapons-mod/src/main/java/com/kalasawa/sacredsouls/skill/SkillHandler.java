@@ -109,16 +109,17 @@ public final class SkillHandler {
 			}
 			return skills;
 		}
-		Spirit spirit = data.spirit();
-		if (spirit == null) {
-			return skills;
+		// One skill per branch (fused when several held spirits have it, led by the first of them), then the own skill
+		// of every held spirit whose three branches are complete.
+		for (Branch branch : Branch.values()) {
+			List<Spirit> fused = data.fusion(branch);
+			if (!fused.isEmpty()) {
+				skills.add(Skill.of(fused.get(0), branch));
+			}
 		}
-		if (data.allBranches()) {
-			skills.add(Skill.of(spirit));
-		}
-		for (com.kalasawa.sacredsouls.spirit.Branch branch : com.kalasawa.sacredsouls.spirit.Branch.values()) {
-			if (data.hasBranch(spirit, branch)) {
-				skills.add(Skill.of(spirit, branch));
+		for (Spirit spirit : data.spirits()) {
+			if (data.allBranches(spirit)) {
+				skills.add(Skill.of(spirit));
 			}
 		}
 		return skills;
@@ -140,7 +141,7 @@ public final class SkillHandler {
 		return other instanceof Enemy;
 	}
 
-	private static List<LivingEntity> enemiesNear(ServerPlayer player, Vec3 center, double radius) {
+	static List<LivingEntity> enemiesNear(ServerPlayer player, Vec3 center, double radius) {
 		return player.level().getEntitiesOfClass(LivingEntity.class, AABB.ofSize(center, radius * 2, radius * 2, radius * 2),
 				e -> enemy(player, e) && e.position().distanceTo(center) <= radius);
 	}
@@ -159,7 +160,7 @@ public final class SkillHandler {
 	 * The caster is credited for kills but is not the direct attacker, so melee-only powers do not trigger.
 	 * Each hit is written to the server log so a hit that does nothing can be traced.
 	 */
-	private static void hit(ServerLevel level, ServerPlayer player, LivingEntity target, float amount) {
+	static void hit(ServerLevel level, ServerPlayer player, LivingEntity target, float amount) {
 		float total = amount * (float) SkillConfig.damageMultiplier;
 		float trueShare = target instanceof Player ? 0.7f : 0.4f;
 		float before = target.getHealth() + target.getAbsorptionAmount();
@@ -254,7 +255,8 @@ public final class SkillHandler {
 			say(player, "skill_blood_low");
 			return;
 		}
-		setReady(player, skill, now + skill.cooldownTicks);
+		int fusedCooldown = skill.branch == null ? 0 : Fusion.extraCooldown(SoulManager.get(player).fusion(skill.branch).size());
+		setReady(player, skill, now + skill.cooldownTicks + fusedCooldown);
 		SHARED_READY.put(player.getUUID(), now + Skill.SHARED_COOLDOWN_TICKS);
 		Cast cast = new Cast(player, level, skill);
 		CASTS.add(cast);
@@ -419,7 +421,7 @@ public final class SkillHandler {
 		}
 	}
 
-	private static ParticleOptions spiritParticle(Spirit spirit) {
+	static ParticleOptions spiritParticle(Spirit spirit) {
 		return switch (spirit) {
 			case FIRE -> ParticleTypes.FLAME;
 			case LIGHT -> ParticleTypes.END_ROD;
@@ -1510,11 +1512,18 @@ public final class SkillHandler {
 		}
 
 		// ---- Branch skills, the same for every spirit; the Blockbench models carry the spirit's id in their names.
+		// A fused branch skill draws on every held spirit that has the branch (see Fusion): the first leads.
 
 		static final int AURA_TICKS = 240;
-		static final int VOLLEY = 5;
+		List<Spirit> elems;
 
 		void branch() {
+			if (elems == null) {
+				elems = SoulManager.get(player).fusion(skill.branch);
+				if (elems.isEmpty()) {
+					elems = Fusion.single(skill.spirit);
+				}
+			}
 			switch (skill.branch) {
 				case GUARD -> guardAura();
 				case RANGED -> volley();
@@ -1522,37 +1531,83 @@ public final class SkillHandler {
 			}
 		}
 
+		boolean fused() {
+			return elems.size() > 1;
+		}
+
+		/** A branch hit: damage scaled by the fusion, and in a fusion the element's mark (and any reaction). */
+		void branchHit(LivingEntity enemy, float amount, Spirit element) {
+			hit(level, player, enemy, amount * Fusion.damageScale(elems.size()));
+			if (fused()) {
+				Fusion.strike(level, player, enemy, element);
+			}
+		}
+
+		/** Where the k-th weapon of the n-th orbit ring of a fused aura sits, as an offset from the caster's feet. */
+		Vec3 orbitAt(int ring, int k, int step) {
+			int rings = Math.max(1, elems.size() - 1);
+			double radius = 2.6 + (ring % 2) * 0.5;
+			double height = 0.6 + (rings == 1 ? 1.2 : ring * 3.0 / (rings - 1));
+			double angle = k * Math.PI / 2 + ring * 0.65 + step * 0.06 * (ring % 2 == 0 ? 1 : -1);
+			return new Vec3(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+		}
+
 		/**
-		 * Guard: the spirit's aura closes round the caster for 12 seconds. Resistance II and four absorption hearts,
-		 * and every 1.5 seconds the aura bites enemies within 4.5 blocks and pushes them back.
+		 * Guard: the lead spirit's aura closes round the caster for 12 seconds. Resistance II and four absorption
+		 * hearts; every 1.5 seconds the aura bites enemies within 4.5 blocks and pushes them back. In a fusion each
+		 * other spirit adds an orbit of four of its own weapons, and the bites take turns between the elements.
 		 */
 		void guardAura() {
-			Spirit spirit = skill.spirit;
+			Spirit lead = elems.get(0);
 			Vec3 at = player.position();
+			int step = age - castTicks;
 			if (age == 0) {
 				// The model's ground sits 1.5 model units below its centre, so lift it by 1.5 x scale.
-				fx.model("aura", "aura_" + spirit.id, at, FxStage.yaw(0), new Vec3(0, 0.15, 0), 0.1);
+				fx.model("aura", "aura_" + lead.id, at, FxStage.yaw(0), new Vec3(0, 0.15, 0), 0.1);
 				fx.move("aura", FxStage.yaw(0.8), new Vec3(0, 3.0, 0), 2.0, castTicks);
+				for (int r = 1; r < elems.size(); r++) {
+					for (int k = 0; k < 4; k++) {
+						Vec3 o = orbitAt(r - 1, k, 0);
+						fx.model("o" + r + "_" + k, "ranged_" + elems.get(r).id, at.add(o), FxStage.facing(new Vec3(-o.z, 0, o.x)), Vec3.ZERO, 0.05);
+						fx.move("o" + r + "_" + k, FxStage.facing(new Vec3(-o.z, 0, o.x)), Vec3.ZERO, 0.9, castTicks);
+					}
+				}
 				sound(level, at, SoundEvents.BEACON_ACTIVATE, 1.5f, 0.7f);
 				sound(level, at, SoundEvents.ELDER_GUARDIAN_CURSE, 0.5f, 1.5f);
 				Effects.give(player, "resistance", 1, castTicks + AURA_TICKS);
 				Effects.give(player, "absorption", 1, castTicks + AURA_TICKS);
 			}
 			fx.teleport("aura", at);
-			if (age % 2 == 0) {
-				far(spiritParticle(spirit), at.add(0, 1.0, 0), 2, 1.2, 0.9, 1.2, 0.02);
+			if (fused() && age % 3 == 0) {
+				for (int r = 1; r < elems.size(); r++) {
+					for (int k = 0; k < 4; k++) {
+						Vec3 o = orbitAt(r - 1, k, Math.max(0, step));
+						fx.teleport("o" + r + "_" + k, at.add(o));
+						if (age >= castTicks) {
+							fx.move("o" + r + "_" + k, FxStage.facing(new Vec3(-o.z, 0, o.x)), Vec3.ZERO, 0.9, 3);
+						}
+					}
+				}
 			}
-			int step = age - castTicks;
+			if (age % 2 == 0) {
+				far(spiritParticle(elems.get((age / 2) % elems.size())), at.add(0, 1.0, 0), 2, 1.2, 0.9, 1.2, 0.02);
+			}
 			if (step >= 0 && step < AURA_TICKS && step % 30 == 0) {
+				Spirit bite = elems.get((step / 30) % elems.size());
 				for (LivingEntity enemy : enemiesNear(player, at, 4.5)) {
-					hit(level, player, enemy, 1.4f);
+					branchHit(enemy, 1.4f, bite);
 					knock(enemy, at, 0.6, 0.2);
 				}
-				far(spiritParticle(spirit), at.add(0, 0.3, 0), 30, 2.4, 0.2, 2.4, 0.04);
+				far(spiritParticle(bite), at.add(0, 0.3, 0), 30, 2.4, 0.2, 2.4, 0.04);
 				sound(level, at, SoundEvents.WARDEN_HEARTBEAT, 1.2f, 1.3f);
 			}
 			if (step == AURA_TICKS - 10) {
 				fx.move("aura", FxStage.yaw(1.6), new Vec3(0, 0.15, 0), 0.1, 10);
+				for (int r = 1; r < elems.size(); r++) {
+					for (int k = 0; k < 4; k++) {
+						fx.move("o" + r + "_" + k, FxStage.yaw(0), Vec3.ZERO, 0.05, 10);
+					}
+				}
 				sound(level, at, SoundEvents.BEACON_DEACTIVATE, 1.2f, 0.7f);
 			}
 			if (step >= AURA_TICKS) {
@@ -1560,11 +1615,17 @@ public final class SkillHandler {
 			}
 		}
 
+		int volleyCount() {
+			return Math.max(5, elems.size() + 2);
+		}
+
 		/** Where the i-th summoned weapon hovers: a fan behind and above the caster's shoulders. */
 		Vec3 hoverAt(int i) {
+			int n = volleyCount();
 			Vec3 right = new Vec3(-direction.z, 0, direction.x);
-			double side = (i - (VOLLEY - 1) / 2.0) * 1.15;
-			double up = 2.4 + (i % 2 == 0 ? 0.5 : 0) - Math.abs(i - (VOLLEY - 1) / 2.0) * 0.25;
+			double spread = n <= 5 ? 1.15 : 4.6 / (n - 1);
+			double side = (i - (n - 1) / 2.0) * spread;
+			double up = 2.4 + (i % 2 == 0 ? 0.5 : 0) - Math.abs(i - (n - 1) / 2.0) * (n <= 5 ? 0.25 : 0.15);
 			return start.add(direction.scale(-1.1)).add(right.scale(side)).add(0, up, 0);
 		}
 
@@ -1576,24 +1637,27 @@ public final class SkillHandler {
 		}
 
 		/**
-		 * Ranged: five of the spirit's weapons rise behind the caster, then fly one after another at the locked enemy
-		 * (or where the caster looks). Each one that lands hits everything within 2.2 blocks.
+		 * Ranged: the spirits' weapons rise behind the caster (five, or more in a big fusion, taking turns between
+		 * the elements), then fly one after another at the locked enemy or where the caster looks. Each one that
+		 * lands hits everything within 2.2 blocks.
 		 */
 		void volley() {
-			Spirit spirit = skill.spirit;
+			int n = volleyCount();
 			if (age == 0) {
-				for (int i = 0; i < VOLLEY; i++) {
+				for (int i = 0; i < n; i++) {
+					Spirit el = elems.get(i % elems.size());
 					Vec3 at = hoverAt(i);
 					extra.add(at);
-					fx.model("c" + i, "ranged_" + spirit.id, at, FxStage.facing(direction), Vec3.ZERO, 0.05);
+					fx.model("c" + i, "ranged_" + el.id, at, FxStage.facing(direction), Vec3.ZERO, 0.05);
 					fx.move("c" + i, FxStage.facing(direction), Vec3.ZERO, 1.6, 5 + i);
-					far(spiritParticle(spirit), at, 8, 0.3, 0.3, 0.3, 0.02);
+					far(spiritParticle(el), at, 8, 0.3, 0.3, 0.3, 0.02);
 				}
 				sound(level, start, SoundEvents.TRIDENT_RETURN, 1.5f, 0.6f);
 				sound(level, start, SoundEvents.EVOKER_PREPARE_ATTACK, 1.0f, 1.2f);
 			}
-			for (int i = 0; i < VOLLEY; i++) {
+			for (int i = 0; i < n; i++) {
 				if (age == castTicks + i * 4) {
+					Spirit el = elems.get(i % elems.size());
 					Vec3 from = extra.get(i);
 					Vec3 to = volleyAim();
 					Vec3 path = to.subtract(from);
@@ -1602,68 +1666,84 @@ public final class SkillHandler {
 					fx.move(name, FxStage.pointing(path), Vec3.ZERO, 1.6, 1);
 					fx.later(1, () -> fx.move(name, FxStage.pointing(path), path, 1.6, flight));
 					fx.killLater(name, flight + 3);
-					sound(level, from, SoundEvents.TRIDENT_THROW, 1.2f, 0.8f + i * 0.08f);
-					boolean last = i == VOLLEY - 1;
-					fx.later(flight + 1, () -> landVolley(spirit, to, last));
+					sound(level, from, SoundEvents.TRIDENT_THROW, 1.2f, 0.8f + i * 0.06f);
+					boolean last = i == n - 1;
+					fx.later(flight + 1, () -> landVolley(el, to, last));
 				}
 			}
-			if (age > castTicks + VOLLEY * 4 + 40) {
+			if (age > castTicks + n * 4 + 40) {
 				done = true;
 			}
 		}
 
-		void landVolley(Spirit spirit, Vec3 at, boolean last) {
+		void landVolley(Spirit element, Vec3 at, boolean last) {
 			for (LivingEntity enemy : enemiesNear(player, at, 2.2)) {
-				hit(level, player, enemy, 1.2f);
+				branchHit(enemy, 1.2f, element);
 				knock(enemy, at, 0.3, 0.15);
 			}
-			far(spiritParticle(spirit), at, 25, 0.8, 0.8, 0.8, 0.08);
+			far(spiritParticle(element), at, 25, 0.8, 0.8, 0.8, 0.08);
 			far(ParticleTypes.CRIT, at, 10, 0.5, 0.5, 0.5, 0.3);
 			sound(level, at, SoundEvents.TRIDENT_HIT, 1.4f, 0.7f);
 			if (last) {
 				Vec3 floor = ground(level, at);
-				fx.model("impact", "ranged_impact_" + spirit.id, floor, FxStage.yaw(0), new Vec3(0, 0.6, 0), 0.4);
+				Spirit lead = elems.get(0);
+				fx.model("impact", "ranged_impact_" + lead.id, floor, FxStage.yaw(0), new Vec3(0, 0.6, 0), 0.4);
 				fx.move("impact", FxStage.yaw(0.5), new Vec3(0, 3.6, 0), 2.4, 4);
 				fx.later(18, () -> fx.move("impact", FxStage.yaw(1.0), new Vec3(0, 0.15, 0), 0.1, 8));
 				fx.killLater("impact", 28);
+				for (Spirit other : elems) {
+					far(spiritParticle(other), floor.add(0, 1.0, 0), 30, 2.0, 1.2, 2.0, 0.06);
+				}
 				sound(level, at, SoundEvents.GENERIC_EXPLODE, 1.2f, 1.1f);
 			}
 		}
 
+		void slash(int k, Spirit el, double yawOffset, double scale, double reach, float damage) {
+			Vec3 pos = player.position();
+			Vec3 look = player.getLookAngle();
+			Vec3 flat = new Vec3(look.x, 0, look.z);
+			Vec3 d = flat.lengthSqr() < 1.0E-4 ? direction : flat.normalize();
+			// The model's front is its -z side.
+			double turn = Math.atan2(-d.x, -d.z) + yawOffset;
+			String name = "s" + k + "_" + el.id;
+			fx.model(name, "melee_" + el.id, pos, FxStage.yaw(turn), new Vec3(0, 1.5 * scale * 0.7, 0), scale * 0.7);
+			fx.move(name, FxStage.yaw(turn), new Vec3(0, 1.5 * scale, 0), scale, 3);
+			fx.later(6, () -> fx.move(name, FxStage.yaw(turn), new Vec3(0, 0.15, 0), 0.1, 4));
+			fx.killLater(name, 11);
+			for (LivingEntity enemy : enemiesNear(player, pos, reach)) {
+				Vec3 to = enemy.position().subtract(pos);
+				Vec3 toFlat = new Vec3(to.x, 0, to.z);
+				if (toFlat.length() < 1.5 || toFlat.normalize().dot(d) > 0.35) {
+					branchHit(enemy, damage, el);
+					knock(enemy, pos, 0.5, 0.25);
+				}
+			}
+			far(spiritParticle(el), pos.add(d.scale(2.5)).add(0, 1.2, 0), 25, 1.6, 0.8, 1.6, 0.05);
+		}
+
 		/**
-		 * Melee: three elemental crescent slashes in quick succession, each one hitting enemies in a cone up to
-		 * 6.5 blocks in front of the caster.
+		 * Melee: elemental crescent slashes in quick succession, one per spirit (at least three), each hitting enemies
+		 * in a cone up to 6.5 blocks in front. A fusion ends with every spirit's crescent at once.
 		 */
 		void slashes() {
-			Spirit spirit = skill.spirit;
-			for (int k = 0; k < 3; k++) {
-				if (age != castTicks + k * 6) {
-					continue;
+			int count = Math.max(3, elems.size());
+			for (int k = 0; k < count; k++) {
+				if (age == castTicks + k * 6) {
+					double offset = k % 3 == 1 ? 0.35 : k % 3 == 2 ? -0.35 : 0;
+					slash(k, elems.get(k % elems.size()), offset, 2.2, 6.5, 1.3f);
+					far(ParticleTypes.SWEEP_ATTACK, player.position().add(direction.scale(2.0)).add(0, 1.1, 0), 3, 0.8, 0.3, 0.8, 0);
+					sound(level, player.position(), SoundEvents.PLAYER_ATTACK_SWEEP, 1.4f, 0.6f + k * 0.1f);
 				}
-				Vec3 pos = player.position();
-				Vec3 look = player.getLookAngle();
-				Vec3 flat = new Vec3(look.x, 0, look.z);
-				Vec3 d = flat.lengthSqr() < 1.0E-4 ? direction : flat.normalize();
-				// The model's front is its -z side.
-				double turn = Math.atan2(-d.x, -d.z) + (k == 1 ? 0.35 : k == 2 ? -0.35 : 0);
-				String name = "s" + k;
-				fx.model(name, "melee_" + spirit.id, pos, FxStage.yaw(turn), new Vec3(0, 2.4, 0), 1.6);
-				fx.move(name, FxStage.yaw(turn), new Vec3(0, 3.3, 0), 2.2, 3);
-				fx.later(6, () -> fx.move(name, FxStage.yaw(turn), new Vec3(0, 0.15, 0), 0.1, 4));
-				fx.killLater(name, 11);
-				for (LivingEntity enemy : enemiesNear(player, pos, 6.5)) {
-					Vec3 to = enemy.position().subtract(pos);
-					Vec3 toFlat = new Vec3(to.x, 0, to.z);
-					if (toFlat.length() < 1.5 || toFlat.normalize().dot(d) > 0.35) {
-						hit(level, player, enemy, 1.3f);
-						knock(enemy, pos, 0.5, 0.25);
-					}
-				}
-				far(spiritParticle(spirit), pos.add(d.scale(2.5)).add(0, 1.2, 0), 25, 1.6, 0.8, 1.6, 0.05);
-				far(ParticleTypes.SWEEP_ATTACK, pos.add(d.scale(2.0)).add(0, 1.1, 0), 3, 0.8, 0.3, 0.8, 0);
-				sound(level, pos, SoundEvents.PLAYER_ATTACK_SWEEP, 1.4f, 0.6f + k * 0.15f);
 			}
-			if (age > castTicks + 24) {
+			int finisher = castTicks + count * 6 + 4;
+			if (fused() && age == finisher) {
+				for (int i = 0; i < elems.size(); i++) {
+					slash(count, elems.get(i), (i - (elems.size() - 1) / 2.0) * 0.22, 2.7, 7.5, i == 0 ? 1.8f : 0.4f);
+				}
+				sound(level, player.position(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, 2.0f, 0.5f);
+				sound(level, player.position(), SoundEvents.GENERIC_EXPLODE, 0.8f, 1.4f);
+			}
+			if (age > (fused() ? finisher : castTicks + count * 6) + 14) {
 				done = true;
 			}
 		}
