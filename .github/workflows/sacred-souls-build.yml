@@ -52,7 +52,15 @@ jobs:
           build-root-directory: sacred-weapons-mod
       - run: chmod +x ./gradlew
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri
-      - run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --stacktrace
+      # Maven Central sometimes answers 429 (too many requests): try again after a pause.
+      - run: |
+          for i in 1 2 3; do
+            xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --stacktrace > gametest.log 2>&1 && ok=1 && break
+            grep -q "429" gametest.log || break
+            sleep 60
+          done
+          grep -iE "error|exception|fail|screenshot|sacredsouls" gametest.log | grep -v "^\s*at " | tail -n 80
+          test "$ok" = 1
       - if: always()
         run: pip install pillow && python3 tools/screens_to_log.py build
       - if: always()

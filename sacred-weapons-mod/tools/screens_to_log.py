@@ -5,6 +5,8 @@ from PIL import Image
 
 files = sorted(glob.glob(os.path.join(sys.argv[1], "**", "*.png"), recursive=True))
 print("screenshots:", files)
+if not files:
+    sys.exit(0)
 tiles = []
 for el in ["light", "fire", "water", "death", "darkness", "lightning", "ice", "blood"]:
     for side in ["front", "back"]:
