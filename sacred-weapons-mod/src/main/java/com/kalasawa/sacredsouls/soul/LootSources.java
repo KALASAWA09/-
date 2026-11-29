@@ -118,10 +118,6 @@ public final class LootSources {
 
 	private static void spirit(String table, Spirit spirit, float chance, boolean killedByPlayer) {
 		add(table, new Drop(() -> ModItems.SPIRIT_ITEMS.get(spirit), chance, killedByPlayer));
-		// The spirit's three branch fragments come from the same places, each a little more often than the spirit.
-		for (com.kalasawa.sacredsouls.spirit.Branch branch : com.kalasawa.sacredsouls.spirit.Branch.values()) {
-			add(table, new Drop(() -> ModItems.BRANCH_ITEMS.get(spirit).get(branch), Math.min(0.6f, chance * 1.5f), killedByPlayer));
-		}
 	}
 
 	private LootSources() {

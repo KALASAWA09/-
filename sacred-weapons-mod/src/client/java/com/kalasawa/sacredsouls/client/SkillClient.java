@@ -96,11 +96,7 @@ public final class SkillClient {
 	}
 
 	static ItemStack icon(Skill skill) {
-		if (skill.spirit == null) {
-			return new ItemStack(Items.NETHER_STAR);
-		}
-		return skill.branch != null ? new ItemStack(ModItems.BRANCH_ITEMS.get(skill.spirit).get(skill.branch))
-				: new ItemStack(ModItems.SPIRIT_ITEMS.get(skill.spirit));
+		return skill.spirit == null ? new ItemStack(Items.NETHER_STAR) : new ItemStack(ModItems.SPIRIT_ITEMS.get(skill.spirit));
 	}
 
 	static int color(Skill skill) {

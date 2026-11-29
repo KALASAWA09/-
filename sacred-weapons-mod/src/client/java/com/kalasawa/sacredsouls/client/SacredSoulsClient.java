@@ -46,7 +46,6 @@ public class SacredSoulsClient implements ClientModInitializer {
 		openSoul = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.sacredsouls.open_soul", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, category));
 		SkillClient.init(category);
 		KingEffects.init();
-		AuraRenderer.init();
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (client.player == null) {
@@ -75,13 +74,6 @@ public class SacredSoulsClient implements ClientModInitializer {
 					lines.add(Component.translatable("tooltip.sacredsouls.level_line", level, power.effect(level)).withStyle(color));
 				}
 				lines.add(Component.translatable(owned >= 0 ? "tooltip.sacredsouls.owned" : "tooltip.sacredsouls.devour").withStyle(ChatFormatting.LIGHT_PURPLE));
-			} else if (stack.getItem() instanceof com.kalasawa.sacredsouls.item.BranchItem branchItem) {
-				SoulData data = localSoul();
-				boolean owned = data.hasBranch(branchItem.spirit, branchItem.branch);
-				lines.add(Component.translatable("tooltip.sacredsouls.branch", branchItem.spirit.displayName(), branchItem.branch.displayName()).withStyle(ChatFormatting.AQUA));
-				lines.add(Component.translatable("tooltip.sacredsouls.branch_skill", com.kalasawa.sacredsouls.skill.Skill.of(branchItem.spirit, branchItem.branch).displayName()).withStyle(ChatFormatting.WHITE));
-				lines.add(Component.translatable("tooltip.sacredsouls.branch_all", com.kalasawa.sacredsouls.skill.Skill.of(branchItem.spirit).displayName()).withStyle(ChatFormatting.GRAY));
-				lines.add(Component.translatable(owned ? "tooltip.sacredsouls.owned" : "tooltip.sacredsouls.devour_branch", branchItem.spirit.displayName()).withStyle(ChatFormatting.LIGHT_PURPLE));
 			} else if (stack.getItem() instanceof SpiritItem spiritItem) {
 				Spirit spirit = spiritItem.spirit;
 				SoulData data = localSoul();

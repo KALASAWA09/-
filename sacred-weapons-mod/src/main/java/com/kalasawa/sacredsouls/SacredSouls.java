@@ -51,7 +51,6 @@ public class SacredSouls implements ModInitializer {
 		PayloadTypeRegistry.playC2S().register(SkillCastPayload.TYPE, SkillCastPayload.CODEC);
 		PayloadTypeRegistry.playS2C().register(SkillCooldownPayload.TYPE, SkillCooldownPayload.CODEC);
 		PayloadTypeRegistry.playS2C().register(com.kalasawa.sacredsouls.network.KingCastPayload.TYPE, com.kalasawa.sacredsouls.network.KingCastPayload.CODEC);
-		PayloadTypeRegistry.playS2C().register(com.kalasawa.sacredsouls.network.AuraPayload.TYPE, com.kalasawa.sacredsouls.network.AuraPayload.CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(SoulActionPayload.TYPE, (payload, context) -> {
 			if (payload.action() == SoulActionPayload.UPGRADE) {
@@ -79,12 +78,7 @@ public class SacredSouls implements ModInitializer {
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register(POWERS::allowDamage);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) ->
 				POWERS.afterDamage(entity, source, damageTaken));
-		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
-			if (entity instanceof net.minecraft.server.level.ServerPlayer player) {
-				com.kalasawa.sacredsouls.skill.Coating.restoreAll(player);
-			}
-			return POWERS.allowDeath(entity, source);
-		});
+		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> POWERS.allowDeath(entity, source));
 		ServerLivingEntityEvents.AFTER_DEATH.register(POWERS::afterDeath);
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
 				SoulManager.updateSoullessHealth(newPlayer, SoulManager.get(newPlayer)));
@@ -93,13 +87,11 @@ public class SacredSouls implements ModInitializer {
 			TitleManager.reconcile(player);
 			TitleManager.checkConditions(player);
 			SkillHandler.sync(player);
-			com.kalasawa.sacredsouls.skill.Coating.restoreAll(player);
 		});
 		ServerPlayerEvents.LEAVE.register(player -> {
 			POWERS.onLeave(player);
 			TitleManager.onLeave(player);
 			SkillHandler.onLeave(player);
-			com.kalasawa.sacredsouls.skill.Coating.restoreAll(player);
 		});
 
 		LOGGER.info("Sacred Souls loaded");

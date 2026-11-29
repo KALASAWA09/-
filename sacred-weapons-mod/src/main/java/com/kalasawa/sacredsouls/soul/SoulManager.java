@@ -94,28 +94,18 @@ public final class SoulManager {
 			return false;
 		}
 		Spirit current = data.spirit();
-		java.util.List<Spirit> held = data.spirits();
 		int gain = 0;
-		if (held.contains(spirit)) {
+		if (current == spirit) {
 			gain = essenceGain(data, 5);
 			data.essence += gain;
 		} else if (current == null) {
 			data.setSpirit(spirit, 1);
+			if (!data.devoured.contains(SoulData.SPIRIT_PREFIX + spirit.id)) {
+				data.devoured.add(SoulData.SPIRIT_PREFIX + spirit.id);
+			}
 		} else {
-			// Devouring another spirit: room for seven, and the last one bound must have all three branches first.
-			Spirit last = held.get(held.size() - 1);
-			if (held.size() >= SoulData.MAX_SPIRITS) {
-				say(player, msg("spirit_full_all").withStyle(ChatFormatting.RED));
-				return false;
-			}
-			if (!data.allBranches(last)) {
-				say(player, msg("spirit_needs_branches", last.displayName()).withStyle(ChatFormatting.RED));
-				return false;
-			}
-			data.devoured.add(SoulData.BOUND_PREFIX + spirit.id);
-		}
-		if (gain == 0 && !data.devoured.contains(SoulData.SPIRIT_PREFIX + spirit.id)) {
-			data.devoured.add(SoulData.SPIRIT_PREFIX + spirit.id);
+			say(player, msg("spirit_full", current.displayName()).withStyle(ChatFormatting.RED));
+			return false;
 		}
 		set(player, data);
 		effects(player);
@@ -126,39 +116,6 @@ public final class SoulManager {
 			say(player, msg("spirit_bound", spirit.displayName(), spirit.summary()).withStyle(ChatFormatting.AQUA));
 		}
 		TitleManager.checkConditions(player);
-		return true;
-	}
-
-	/** Devours a branch fragment. It must match the bound spirit; a branch already held turns into essence. */
-	public static boolean devourBranch(ServerPlayer player, Spirit spirit, com.kalasawa.sacredsouls.spirit.Branch branch) {
-		SoulData data = get(player).copy();
-		if (data.isSoulless()) {
-			say(player, msg("soulless_cant_devour").withStyle(ChatFormatting.RED));
-			return false;
-		}
-		Spirit current = data.spirit();
-		if (!data.spirits().contains(spirit)) {
-			say(player, msg(current == null ? "branch_needs_spirit" : "branch_wrong_spirit", spirit.displayName()).withStyle(ChatFormatting.RED));
-			return false;
-		}
-		int gain = 0;
-		if (data.hasBranch(spirit, branch)) {
-			gain = essenceGain(data, 3);
-			data.essence += gain;
-		} else {
-			data.devoured.add(branch.key(spirit));
-		}
-		set(player, data);
-		afterDevour(player);
-		if (gain > 0) {
-			say(player, msg("devour_again", com.kalasawa.sacredsouls.item.ModItems.BRANCH_ITEMS.get(spirit).get(branch).getName(), gain).withStyle(ChatFormatting.AQUA));
-		} else {
-			say(player, msg("branch_bound", spirit.displayName(), branch.displayName()).withStyle(ChatFormatting.AQUA));
-			if (data.allBranches(spirit)) {
-				say(player, msg("branch_all", spirit.displayName(), com.kalasawa.sacredsouls.skill.Skill.of(spirit).displayName()).withStyle(ChatFormatting.GOLD));
-			}
-		}
-		com.kalasawa.sacredsouls.skill.SkillHandler.sync(player);
 		return true;
 	}
 
@@ -253,7 +210,7 @@ public final class SoulManager {
 			if (spirit == null || !useCleansingWater(player)) {
 				return;
 			}
-			data.clearSpirits();
+			data.setSpirit(null, 0);
 			set(player, data);
 			say(player, msg("ejected", spirit.displayName()).withStyle(ChatFormatting.YELLOW));
 			return;
