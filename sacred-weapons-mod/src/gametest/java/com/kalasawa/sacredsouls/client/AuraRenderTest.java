@@ -12,8 +12,16 @@ public class AuraRenderTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		// A CI runner draws in software: load a small world slowly in a tiny window so the server thread is not
+		// starved and the load does not time out, then use a bigger window for the screenshots.
+		context.runOnClient(client -> {
+			client.options.framerateLimit().set(20);
+			client.options.renderDistance().set(3);
+		});
+		context.getInput().resizeWindow(320, 240);
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getClientWorld().waitForChunksRender();
+			context.getInput().resizeWindow(640, 360);
 			world.getServer().runCommand("time set 6000");
 			world.getServer().runCommand("weather clear");
 			context.runOnClient(client -> {

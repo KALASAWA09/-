@@ -3,7 +3,7 @@ so the result can be read from the job log."""
 import base64, glob, io, os, sys
 from PIL import Image
 
-files = sorted(glob.glob(os.path.join(sys.argv[1], "**", "*.png"), recursive=True))
+files = sorted(f for f in glob.glob(os.path.join(sys.argv[1], "**", "*.png"), recursive=True) if "screenshots" in f)
 print("screenshots:", files)
 if not files:
     sys.exit(0)

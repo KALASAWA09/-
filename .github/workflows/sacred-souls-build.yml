@@ -55,7 +55,7 @@ jobs:
       # Maven Central sometimes answers 429 (too many requests): try again after a pause.
       - run: |
           for i in 1 2 3; do
-            xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --stacktrace > gametest.log 2>&1 && ok=1 && break
+            taskset -c 0,1 xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew runClientGameTest --stacktrace > gametest.log 2>&1 && ok=1 && break
             grep -q "429" gametest.log || break
             sleep 60
           done
