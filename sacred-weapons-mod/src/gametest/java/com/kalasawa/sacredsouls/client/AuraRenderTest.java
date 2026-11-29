@@ -41,6 +41,12 @@ public class AuraRenderTest implements FabricClientGameTest {
 				context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_BACK));
 				context.waitTicks(2);
 				context.takeScreenshot("aura_" + element + "_back");
+				// Frames for a looping GIF of the animation, from the front.
+				context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+				for (int frame = 0; frame < 20; frame++) {
+					context.waitTicks(2);
+					context.takeScreenshot(String.format("anim_%s_%02d", element, frame));
+				}
 				context.runOnClient(client -> AuraRenderer.show(client.player.getId(), element, 0));
 			}
 		}
