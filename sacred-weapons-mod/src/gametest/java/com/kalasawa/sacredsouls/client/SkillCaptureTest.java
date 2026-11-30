@@ -37,7 +37,7 @@ public class SkillCaptureTest implements FabricClientGameTest {
 			world.getServer().runCommand("difficulty normal");
 			world.getServer().runCommand("execute as @a at @s run tp @s ~ ~ ~ 0 10");
 			world.getServer().runOnServer(server -> {
-				SkillConfig.ultimateRadius = 40;
+				SkillConfig.ultimateRadius = 26;
 				SkillConfig.ultimateStorm = false;
 				ServerPlayer player = server.getPlayerList().getPlayers().get(0);
 				TitleManager.grant(player, SoulTitle.SPIRIT_KING, null);
@@ -78,8 +78,8 @@ public class SkillCaptureTest implements FabricClientGameTest {
 			});
 			context.waitTicks(60);
 			world.getServer().runCommand("kill @e[type=armor_stand,tag=cam]");
-			world.getServer().runCommand("execute as @a at @s run summon armor_stand ~ ~30 ~-66 "
-					+ "{Tags:[\"cam\"],NoGravity:1b,Invisible:1b,Invulnerable:1b,Rotation:[0f,16f]}");
+			world.getServer().runCommand("execute as @a at @s run summon armor_stand ~ ~24 ~-40 "
+					+ "{Tags:[\"cam\"],NoGravity:1b,Invisible:1b,Invulnerable:1b,Rotation:[0f,18f]}");
 			// Waiting for every far chunk to draw takes too long in software; give it a few seconds instead.
 			context.waitTicks(100);
 			useCamera(context);
