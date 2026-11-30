@@ -30,6 +30,8 @@ public class SacredSoulsClient implements ClientModInitializer {
 	private static KeyMapping openSoul;
 	private boolean jumpWasDown;
 	private int airJumpsUsed;
+	/** Jump was let go while already off the ground, so the next press is a real second jump. */
+	private boolean releasedInAir;
 
 	public static SoulData localSoul() {
 		LocalPlayer player = Minecraft.getInstance().player;
@@ -92,11 +94,19 @@ public class SacredSoulsClient implements ClientModInitializer {
 	/** ขนนกลม: press jump again while in the air. Movement is client-side, the server checks the count. */
 	private void tickAirJump(Minecraft client, LocalPlayer player) {
 		boolean jumpDown = client.options.keyJump.isDown();
-		boolean pressed = jumpDown && !jumpWasDown;
+		// This runs after the player has moved, so the press that jumps off the ground is already seen in the air.
+		// Only a press that follows a release made in mid-air counts: the first jump never fires the feather.
+		boolean pressed = jumpDown && !jumpWasDown && releasedInAir;
 		jumpWasDown = jumpDown;
 		if (player.onGround()) {
 			airJumpsUsed = 0;
+			releasedInAir = false;
 			return;
+		}
+		if (!jumpDown) {
+			releasedInAir = true;
+		} else if (pressed) {
+			releasedInAir = false;
 		}
 		if (!pressed || client.screen != null || player.getAbilities().flying || player.isInWater() || player.onClimbable() || player.isPassenger()) {
 			return;

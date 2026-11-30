@@ -31,7 +31,6 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -123,7 +122,12 @@ public final class SkillHandler {
 		if (other instanceof Player player) {
 			return !player.isSpectator() && !player.isCreative();
 		}
-		return other instanceof Enemy;
+		// Every other living mob is fair game, villagers and golems included. Only armor stands and the caster's own
+		// tamed pets are left alone.
+		if (other instanceof net.minecraft.world.entity.decoration.ArmorStand) {
+			return false;
+		}
+		return !(other instanceof net.minecraft.world.entity.OwnableEntity pet && pet.getOwner() == self);
 	}
 
 	private static List<LivingEntity> enemiesNear(ServerPlayer player, Vec3 center, double radius) {

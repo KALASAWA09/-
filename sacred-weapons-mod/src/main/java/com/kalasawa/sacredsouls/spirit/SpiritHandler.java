@@ -26,7 +26,6 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 
 import com.kalasawa.sacredsouls.SacredSouls;
@@ -104,7 +103,9 @@ public final class SpiritHandler {
 		if (other instanceof Player player) {
 			return !player.isSpectator() && !player.isCreative();
 		}
-		return other instanceof Enemy;
+		// Every living mob counts, villagers and golems included; only armor stands and the player's own pets are spared.
+		return !(other instanceof net.minecraft.world.entity.decoration.ArmorStand)
+				&& !(other instanceof net.minecraft.world.entity.OwnableEntity pet && pet.getOwner() == self);
 	}
 
 	private static boolean onIceOrSnow(ServerPlayer player) {
