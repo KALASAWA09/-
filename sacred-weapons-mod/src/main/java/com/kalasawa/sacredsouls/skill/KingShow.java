@@ -440,7 +440,10 @@ public final class KingShow {
 				Vec3 at = dragonAt(d, s, age, pauseStart);
 				Vec3 dir = dragonAt(d, s + 0.5, age, pauseStart).subtract(dragonAt(d, s - 0.5, age, pauseStart));
 				double flatLen = Math.sqrt(dir.x * dir.x + dir.z * dir.z);
-				float[] q = FxStage.mul(FxStage.yaw(-Math.atan2(dir.z, dir.x)), FxStage.axis(0, 0, 1, Math.atan2(dir.y, flatLen)));
+				// The client turns every item display half a turn round the vertical; undo that so the head leads
+				// the body instead of folding back into it.
+				float[] q = FxStage.mul(FxStage.mul(FxStage.yaw(-Math.atan2(dir.z, dir.x)), FxStage.axis(0, 0, 1, Math.atan2(dir.y, flatLen))),
+						FxStage.yaw(Math.PI));
 				Vec3 t = at.subtract(start);
 				double scale = size * grow;
 				move(i < 0 ? "dragon" + d + "h" : "dragon" + d + "s" + i, q, t.x, t.y, t.z, scale, scale, scale, DRAGON_STEP);
