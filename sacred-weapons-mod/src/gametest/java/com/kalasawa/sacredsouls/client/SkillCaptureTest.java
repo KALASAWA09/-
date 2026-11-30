@@ -71,6 +71,8 @@ public class SkillCaptureTest implements FabricClientGameTest {
 
 			// The ultimate is much bigger: see it from far back and high up, with more of the world drawn.
 			world.getServer().runCommand("kill @e[type=zombie]");
+			// Cast it on untouched ground, away from the holes the other skills left.
+			world.getServer().runCommand("execute as @a at @s run spreadplayers ~80 ~ 0 1 false @s");
 			// Draw (and track entities) further first, so the far camera stand is known to the client.
 			context.runOnClient(client -> {
 				client.setCameraEntity(client.player);
