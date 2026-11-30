@@ -3,6 +3,7 @@ package com.kalasawa.sacredsouls.client;
 import net.minecraft.client.CameraType;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -70,14 +71,19 @@ public class SkillCaptureTest implements FabricClientGameTest {
 
 			// The ultimate is much bigger: see it from far back and high up, with more of the world drawn.
 			world.getServer().runCommand("kill @e[type=zombie]");
+			// Draw (and track entities) further first, so the far camera stand is known to the client.
+			context.runOnClient(client -> {
+				client.setCameraEntity(client.player);
+				client.options.renderDistance().set(6);
+			});
+			context.waitTicks(60);
 			world.getServer().runCommand("kill @e[type=armor_stand,tag=cam]");
-			world.getServer().runCommand("execute as @a at @s run summon armor_stand ~ ~28 ~-58 "
-					+ "{Tags:[\"cam\"],NoGravity:1b,Invisible:1b,Invulnerable:1b,Rotation:[0f,12f]}");
-			context.runOnClient(client -> client.options.renderDistance().set(6));
-			context.waitTicks(10);
-			useCamera(context);
+			world.getServer().runCommand("execute as @a at @s run summon armor_stand ~ ~24 ~-40 "
+					+ "{Tags:[\"cam\"],NoGravity:1b,Invisible:1b,Invulnerable:1b,Rotation:[0f,18f]}");
 			// Waiting for every far chunk to draw takes too long in software; give it a few seconds instead.
 			context.waitTicks(100);
+			useCamera(context);
+			context.waitTicks(5);
 			world.getServer().runOnServer(server -> {
 				ServerPlayer player = server.getPlayerList().getPlayers().get(0);
 				SkillHandler.resetCooldowns(player);
@@ -90,15 +96,18 @@ public class SkillCaptureTest implements FabricClientGameTest {
 		}
 	}
 
-	/** Looks through the invisible armor stand tagged "cam". */
+	/** Looks through the invisible camera armor stand (the only armor stand in the world). */
 	private static void useCamera(ClientGameTestContext context) {
 		context.runOnClient(client -> {
 			client.options.setCameraType(CameraType.FIRST_PERSON);
+			boolean found = false;
 			for (Entity entity : client.level.entitiesForRendering()) {
-				if (entity.getTags().contains("cam")) {
+				if (entity.getType() == EntityType.ARMOR_STAND) { // scoreboard tags are not sent to the client
 					client.setCameraEntity(entity);
+					found = true;
 				}
 			}
+			System.out.println("sacredsouls capture camera found: " + found);
 		});
 	}
 }
