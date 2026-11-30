@@ -76,7 +76,8 @@ public class SkillCaptureTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.options.renderDistance().set(6));
 			context.waitTicks(10);
 			useCamera(context);
-			world.getClientWorld().waitForChunksRender();
+			// Waiting for every far chunk to draw takes too long in software; give it a few seconds instead.
+			context.waitTicks(100);
 			world.getServer().runOnServer(server -> {
 				ServerPlayer player = server.getPlayerList().getPlayers().get(0);
 				SkillHandler.resetCooldowns(player);
