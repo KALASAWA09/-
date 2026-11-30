@@ -48,6 +48,10 @@ public final class BlockChanges {
 		default boolean everything() {
 			return false;
 		}
+
+		/** Called after the job broke a block, with what stood there before. */
+		default void broke(BlockPos pos, BlockState was) {
+		}
 	}
 
 	private static final PriorityQueue<Restore> RESTORES = new PriorityQueue<>(Comparator.comparingLong(Restore::at));
@@ -172,9 +176,11 @@ public final class BlockChanges {
 			if (!job.level().isLoaded(pos)) {
 				continue; // Never load or generate chunks just to blow them up.
 			}
+			BlockState was = job.level().getBlockState(pos);
 			if (job.everything() ? erase(job.level(), job.owner(), pos, job.regrowTicks())
 					: breakBlock(job.level(), job.owner(), pos, job.naturalOnly(), job.regrowTicks())) {
 				budget--;
+				job.broke(pos, was);
 			}
 		}
 		if (RESTORES.isEmpty()) {

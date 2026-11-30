@@ -275,6 +275,7 @@ public final class SkillHandler {
 			}
 		}
 		BlockChanges.tick(server);
+		Debris.tick();
 		DeathMinions.tick(SkillHandler::enemy);
 		// Sweep up show entities left by a crash or an unloaded cast, whenever no ultimate is running.
 		if (server.getTickCount() % 400 == 0 && CASTS.stream().noneMatch(cast -> cast.skill == Skill.KING)) {
@@ -376,14 +377,27 @@ public final class SkillHandler {
 
 	/** A bowl of natural blocks under a point. */
 	private static void crater(ServerLevel level, ServerPlayer owner, Vec3 center, double radius) {
+		crater(level, owner, center, radius, 0);
+	}
+
+	/** A crater that also flings a share of the blocks it tears up out of the hole, like a real blast. */
+	private static void crater(ServerLevel level, ServerPlayer owner, Vec3 center, double radius, double debrisChance) {
 		BlockPos base = BlockPos.containing(center);
 		int r = (int) Math.ceil(radius);
 		for (int dx = -r; dx <= r; dx++) {
 			for (int dz = -r; dz <= r; dz++) {
-				for (int dy = -r; dy <= 1; dy++) {
+				for (int dy = 1; dy >= -r; dy--) {
 					double d = Math.sqrt(dx * dx + dz * dz + (dy < 0 ? dy * dy * 1.6 : 0));
 					if (d <= radius) {
-						BlockChanges.breakBlock(level, owner, base.offset(dx, dy, dz), true, regrow());
+						BlockPos pos = base.offset(dx, dy, dz);
+						BlockState was = level.getBlockState(pos);
+						if (BlockChanges.breakBlock(level, owner, pos, true, regrow()) && debrisChance > 0
+								&& level.random.nextDouble() < debrisChance) {
+							double flat = Math.max(0.5, Math.sqrt(dx * dx + dz * dz));
+							double out = 0.25 + level.random.nextDouble() * 0.45;
+							Debris.throwBlock(level, pos, was, new Vec3(dx / flat * out + (level.random.nextDouble() - 0.5) * 0.2,
+									0.55 + level.random.nextDouble() * 0.6, dz / flat * out + (level.random.nextDouble() - 0.5) * 0.2), 70);
+						}
 					}
 				}
 			}
@@ -452,6 +466,8 @@ public final class SkillHandler {
 		final List<Vec3> extra = new ArrayList<>();
 		/** The staging of the Spirit King ultimate: circles, storm, boss bar, cracks, sounds. */
 		KingShow show;
+		/** What the darkness spirit's hole has swallowed, thrown back out when it bursts. */
+		final List<BlockState> swallowed = new ArrayList<>();
 		/** The 3D models and magic circles of this cast. */
 		final FxStage fx;
 		/** Where this cast's ground circle was placed. */
@@ -1079,6 +1095,27 @@ public final class SkillHandler {
 						far(ParticleTypes.SQUID_INK, from, 0, swirl.x, swirl.y, swirl.z, 0.7);
 					}
 				}
+				// The ground around is torn loose block by block and dragged spinning into the hole.
+				if (step % 2 == 0 && step < 96) {
+					for (int i = 0; i < 5 && !Debris.full(); i++) {
+						double a = level.random.nextDouble() * Math.PI * 2;
+						double r = 2.5 + level.random.nextDouble() * 8.5;
+						int x = Mth.floor(start.x + Math.cos(a) * r);
+						int z = Mth.floor(start.z + Math.sin(a) * r);
+						int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+						if (Math.abs(top - start.y) > 6) {
+							continue;
+						}
+						BlockPos pos = new BlockPos(x, top, z);
+						BlockState was = level.getBlockState(pos);
+						if (BlockChanges.breakBlock(level, player, pos, true, regrow())) {
+							Debris.suck(level, pos, was, core, 60);
+							if (swallowed.size() < 120) {
+								swallowed.add(was);
+							}
+						}
+					}
+				}
 				// Everything near is dragged toward the hole, harder the closer it gets.
 				for (LivingEntity enemy : enemiesNear(player, start, 12.0)) {
 					Vec3 pull = core.subtract(enemy.position());
@@ -1119,6 +1156,14 @@ public final class SkillHandler {
 				fx.kill("disk2");
 				fx.kill("circle");
 				shockwave("wave", "dark_wave", start, 11.0, 7);
+				// And everything it swallowed bursts back out in every direction.
+				for (BlockState state : swallowed) {
+					double a = level.random.nextDouble() * Math.PI * 2;
+					double up = 0.2 + level.random.nextDouble() * 0.9;
+					double out = 0.6 + level.random.nextDouble() * 0.9;
+					Debris.throwBlock(level, core, state, new Vec3(Math.cos(a) * out, up, Math.sin(a) * out), 80);
+				}
+				swallowed.clear();
 				for (int i = 0; i < 8; i++) {
 					double angle = i * Math.PI / 4;
 					for (double r = 1.5; r <= 10.0; r += 1.5) {
@@ -1132,9 +1177,26 @@ public final class SkillHandler {
 					hit(level, player, enemy, 5.0f);
 					knock(enemy, start, 1.2, 0.6);
 				}
-				crater(level, player, start.add(direction.scale(3.0)), 3.0);
+				// The ground around goes up in a ring of mid-sized blasts.
+				crater(level, player, start, 5.0, 0.3);
+				for (int i = 0; i < 6; i++) {
+					double angle = i * Math.PI / 3 + level.random.nextDouble() * 0.6;
+					double r = 6.5 + level.random.nextDouble() * 2.5;
+					Vec3 spot = ground(level, start.add(Math.cos(angle) * r, 4, Math.sin(angle) * r));
+					fx.later(2 + i * 2, () -> {
+						crater(level, player, spot, 3.0, 0.3);
+						far(ParticleTypes.EXPLOSION_EMITTER, spot.add(0, 1, 0), 1, 0, 0, 0, 0);
+						far(ParticleTypes.LARGE_SMOKE, spot.add(0, 1, 0), 15, 1.2, 0.8, 1.2, 0.08);
+						sound(level, spot, SoundEvents.GENERIC_EXPLODE, 2.0f, 0.7f + level.random.nextFloat() * 0.2f);
+						for (LivingEntity enemy : enemiesNear(player, spot, 3.5)) {
+							enemy.invulnerableTime = 0;
+							hit(level, player, enemy, 3.0f);
+							knock(enemy, spot, 0.8, 0.5);
+						}
+					});
+				}
 			}
-			if (step >= 115) {
+			if (step >= 125) {
 				done = true;
 			}
 		}
@@ -1620,6 +1682,16 @@ public final class SkillHandler {
 				}
 				double from = w == 0 ? 0 : reach[w - 1];
 				double front = from + (reach[w] - from) * Math.sqrt(local / 14.0);
+				// The front itself is a rolling ring of fireballs and dust.
+				int puffs = (int) Math.min(40, 8 + front * 1.2);
+				for (int i = 0; i < puffs; i++) {
+					double a = (i + level.random.nextDouble()) * Math.PI * 2 / puffs;
+					Vec3 at = start.add(Math.cos(a) * front, 0.5 + level.random.nextDouble() * 2, Math.sin(a) * front);
+					far(ParticleTypes.EXPLOSION, at, 1, 0.5, 0.5, 0.5, 0);
+					if (i % 3 == 0) {
+						far(ParticleTypes.CAMPFIRE_COSY_SMOKE, at, 1, 0.6, 0.3, 0.6, 0.03);
+					}
+				}
 				if (local == 0) {
 					marked.clear();
 					if (w > 0) {
@@ -1809,6 +1881,35 @@ public final class SkillHandler {
 			if (BlockChanges.replace(level, owner, floor, burnt, false, regrowTicks) && d < 0.6 && random.nextDouble() < 0.015) {
 				BlockChanges.placeBriefly(level, owner, floor.above(), Blocks.FIRE.defaultBlockState(), Math.min(regrowTicks, 400));
 			}
+		}
+
+		private long debrisTick;
+		private int debrisThisTick;
+
+		/** The top of each column is hurled out of the crater, higher and further the nearer the centre. */
+		@Override
+		public void broke(BlockPos pos, BlockState was) {
+			int[] c = columns.get(column);
+			if (pos.getY() < c[2] - 1 || Debris.full()) {
+				return;
+			}
+			long now = level.getGameTime();
+			if (now != debrisTick) {
+				debrisTick = now;
+				debrisThisTick = 0;
+			}
+			RandomSource random = level.random;
+			if (debrisThisTick >= 12 || random.nextDouble() > 0.4) {
+				return;
+			}
+			debrisThisTick++;
+			double dx = c[0] + 0.5 - centerX;
+			double dz = c[1] + 0.5 - centerZ;
+			double flat = Math.max(0.5, Math.sqrt(dx * dx + dz * dz));
+			double near = 1.0 - Math.min(1.0, flat / full);
+			double out = 0.7 + random.nextDouble() * 0.8 + near * 0.6;
+			double up = 0.7 + random.nextDouble() * 0.7 + near * 0.8;
+			Debris.throwBlock(level, pos, was, new Vec3(dx / flat * out, up, dz / flat * out), 100);
 		}
 
 		/** Whether the block under the bowl at the current point still holds a fluid, within reach of the blast. */

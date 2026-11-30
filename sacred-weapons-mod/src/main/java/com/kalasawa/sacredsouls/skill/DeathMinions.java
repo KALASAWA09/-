@@ -63,7 +63,7 @@ public final class DeathMinions {
 		});
 		// Left over from a restart: they were bound to a cast that no longer exists.
 		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-			if (entity.getTags().contains(TAG) && MINIONS.stream().noneMatch(m -> m.mob == entity)) {
+			if ((entity.getTags().contains(TAG) && MINIONS.stream().noneMatch(m -> m.mob == entity)) || Debris.isStray(entity)) {
 				entity.discard();
 			}
 		});
@@ -111,8 +111,9 @@ public final class DeathMinions {
 			if (victim.isAlive()) {
 				mob.setTarget(victim);
 			}
-			level.addFreshEntity(mob);
+			// Listed before it joins the world: joining fires the load check, which drops unlisted minions.
 			MINIONS.add(new Minion(mob, owner, level.getGameTime() + LIFETIME));
+			level.addFreshEntity(mob);
 			level.sendParticles(ParticleTypes.SOUL, mob.getX(), mob.getY() + 1, mob.getZ(), 25, 0.4, 0.8, 0.4, 0.05);
 			level.sendParticles(ParticleTypes.SCULK_SOUL, mob.getX(), mob.getY() + 0.2, mob.getZ(), 10, 0.5, 0.1, 0.5, 0.02);
 			raised++;
