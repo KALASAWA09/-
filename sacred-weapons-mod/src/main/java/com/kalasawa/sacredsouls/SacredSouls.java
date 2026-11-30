@@ -69,6 +69,7 @@ public class SacredSouls implements ModInitializer {
 
 		ServerTickEvents.END_SERVER_TICK.register(POWERS::tick);
 		ServerTickEvents.END_SERVER_TICK.register(SkillHandler::tick);
+		com.kalasawa.sacredsouls.skill.DeathMinions.register();
 		ServerTickEvents.END_SERVER_TICK.register(TitleManager::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			BlockChanges.restoreAll();

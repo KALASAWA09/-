@@ -111,7 +111,7 @@ public final class SkillHandler {
 	}
 
 	private static boolean enemy(ServerPlayer self, Entity other) {
-		if (other == self || !(other instanceof LivingEntity living) || !living.isAlive()) {
+		if (other == self || !(other instanceof LivingEntity living) || !living.isAlive() || DeathMinions.isMinionOf(other, self)) {
 			return false;
 		}
 		// Teammates are spared only when their team turns friendly fire off. Many servers put every player
@@ -271,6 +271,7 @@ public final class SkillHandler {
 			}
 		}
 		BlockChanges.tick(server);
+		DeathMinions.tick(SkillHandler::enemy);
 		// Sweep up show entities left by a crash or an unloaded cast, whenever no ultimate is running.
 		if (server.getTickCount() % 400 == 0 && CASTS.stream().noneMatch(cast -> cast.skill == Skill.KING)) {
 			KingShow.cleanupAll(server);
@@ -289,6 +290,7 @@ public final class SkillHandler {
 			return false;
 		});
 		BLOOD.remove(player.getUUID());
+		DeathMinions.dismissAll(player.getUUID());
 	}
 
 	// ---------------------------------------------------------------- blood pact hooks
@@ -987,6 +989,8 @@ public final class SkillHandler {
 					}
 				}
 				player.heal(Math.min(dealt * 0.5f, 6.0f));
+				// One wither skeleton rises for every soul taken, up to seven, wearing a copy of its victim's gear.
+				DeathMinions.raise(level, player, marked);
 			}
 			// The souls of everything struck stream up into the great lily.
 			if (step > 0 && step < 18 && step % 2 == 0) {

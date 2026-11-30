@@ -456,5 +456,6 @@
   "subtitles.sacredsouls.king.drone": "The world groans",
   "subtitles.sacredsouls.king.toll": "A funeral bell tolls",
   "subtitles.sacredsouls.king.boom": "Judgment falls",
-  "subtitles.sacredsouls.king.charge": "Power gathers"
+  "subtitles.sacredsouls.king.charge": "Power gathers",
+  "msg.sacredsouls.death_minion": "%s's soul thrall"
 }

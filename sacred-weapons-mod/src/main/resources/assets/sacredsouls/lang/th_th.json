@@ -456,5 +456,6 @@
   "subtitles.sacredsouls.king.drone": "โลกครวญคราง",
   "subtitles.sacredsouls.king.toll": "ระฆังมรณะดังขึ้น",
   "subtitles.sacredsouls.king.boom": "การพิพากษาตกลงมา",
-  "subtitles.sacredsouls.king.charge": "พลังกำลังรวมตัว"
+  "subtitles.sacredsouls.king.charge": "พลังกำลังรวมตัว",
+  "msg.sacredsouls.death_minion": "ทาสวิญญาณของ %s"
 }
