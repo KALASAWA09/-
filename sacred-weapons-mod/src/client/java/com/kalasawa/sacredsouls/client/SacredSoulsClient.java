@@ -111,8 +111,9 @@ public class SacredSoulsClient implements ClientModInitializer {
 			return;
 		}
 		airJumpsUsed++;
+		// A wind-charge launch: thrown high, carried a little further the way the player is moving.
 		Vec3 motion = player.getDeltaMovement();
-		player.setDeltaMovement(motion.x, 0.42 + 0.08 * feather, motion.z);
+		player.setDeltaMovement(motion.x * 1.25, 0.9 + 0.1 * feather, motion.z * 1.25);
 		player.resetFallDistance();
 		ClientPlayNetworking.send(AirJumpPayload.INSTANCE);
 	}

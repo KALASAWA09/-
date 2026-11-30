@@ -82,6 +82,9 @@ public final class PowerHandler {
 		boolean chameleonHidden;
 		double prevFall;
 		int airJumps;
+		/** Launched by a wind-feather jump: the landing that follows takes no fall damage. */
+		boolean windLaunched;
+		int windGroundTicks;
 		Vec3 lastSecondPos;
 		ResourceKey<Level> lastDimension;
 		double pendingDistance;
@@ -258,6 +261,14 @@ public final class PowerHandler {
 		state.sneakStillTicks = (!moved && player.isShiftKeyDown()) ? state.sneakStillTicks + 1 : 0;
 		if (player.onGround()) {
 			state.airJumps = 0;
+		}
+		// The wind's protection lasts until the player has been on the ground (or in water) for a moment.
+		if (state.windLaunched && (player.onGround() || player.isInWater())) {
+			if (++state.windGroundTicks > 3) {
+				state.windLaunched = false;
+			}
+		} else {
+			state.windGroundTicks = 0;
 		}
 
 		if (title(player) == SoulTitle.REAPER && player.hasEffect(Effects.get("wither"))) {
@@ -615,6 +626,11 @@ public final class PowerHandler {
 		}
 		ServerLevel level = (ServerLevel) player.level();
 		SoulData data = SoulManager.get(player);
+		State windState = state(player);
+		if (windState.windLaunched && source.is(DamageTypeTags.IS_FALL)) {
+			windState.windLaunched = false;
+			return false;
+		}
 		int glass = level(player, SoulPower.MIRROR_GLASS);
 		if (glass > 0 && source.is(DamageTypeTags.IS_PROJECTILE) && source.getEntity() instanceof LivingEntity shooter
 				&& shooter != player && roll(player, data, pick(glass, 0.30f, 0.40f, 0.50f))) {
@@ -1142,8 +1158,14 @@ public final class PowerHandler {
 			return;
 		}
 		state.airJumps++;
+		state.windLaunched = true;
+		state.windGroundTicks = 0;
 		player.resetFallDistance();
-		((ServerLevel) player.level()).sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY(), player.getZ(), 8, 0.3, 0.05, 0.3, 0.02);
+		// A burst of wind under the feet, like a wind charge.
+		ServerLevel level = (ServerLevel) player.level();
+		level.sendParticles(ParticleTypes.GUST_EMITTER_SMALL, player.getX(), player.getY(), player.getZ(), 1, 0, 0, 0, 0);
+		level.sendParticles(ParticleTypes.GUST, player.getX(), player.getY() + 0.2, player.getZ(), 3, 0.4, 0.1, 0.4, 0);
+		level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.WIND_CHARGE_BURST, SoundSource.PLAYERS, 1.0f, 1.0f);
 	}
 
 	/** Shared with the client so both sides agree on how many air jumps are allowed. */
