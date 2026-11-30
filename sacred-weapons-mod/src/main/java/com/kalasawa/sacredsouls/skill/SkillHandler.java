@@ -1177,8 +1177,7 @@ public final class SkillHandler {
 					hit(level, player, enemy, 5.0f);
 					knock(enemy, start, 1.2, 0.6);
 				}
-				// The ground around goes up in a ring of mid-sized blasts.
-				crater(level, player, start, 5.0, 0.3);
+				// The ground around goes up in a ring of mid-sized blasts. The caster's own footing is left alone.
 				for (int i = 0; i < 6; i++) {
 					double angle = i * Math.PI / 3 + level.random.nextDouble() * 0.6;
 					double r = 6.5 + level.random.nextDouble() * 2.5;
