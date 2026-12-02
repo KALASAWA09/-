@@ -825,9 +825,13 @@ public final class SkillHandler {
 				for (double side = -2.0; side <= 2.0; side += 1.0) {
 					Vec3 at = start.add(direction.scale(front)).add(-direction.z * side, 0, direction.x * side);
 					for (int dy = 0; dy <= 3; dy++) {
+						// The dragon bores straight through: walls, hills and trees in its path are torn away,
+						// and some of what it rips loose is flung ahead of it in the spray.
 						BlockPos pos = BlockPos.containing(at).above(dy);
-						if (BlockChanges.isSoft(level.getBlockState(pos))) {
-							BlockChanges.breakBlock(level, player, pos, true, regrow());
+						BlockState was = level.getBlockState(pos);
+						if (BlockChanges.breakBlock(level, player, pos, true, regrow()) && level.random.nextDouble() < 0.25) {
+							Debris.throwBlock(level, pos, was, new Vec3(direction.x * 0.9 - direction.z * side * 0.15,
+									0.5 + level.random.nextDouble() * 0.4, direction.z * 0.9 + direction.x * side * 0.15), 60);
 						}
 					}
 				}
@@ -840,6 +844,7 @@ public final class SkillHandler {
 				far(ParticleTypes.CLOUD, end.add(0, 2, 0), 25, 2.5, 1.0, 2.5, 0.05);
 				sound(level, end, SoundEvents.PLAYER_SPLASH_HIGH_SPEED, 3.0f, 0.5f);
 				sound(level, end, SoundEvents.GENERIC_EXPLODE, 1.5f, 1.2f);
+				crater(level, player, end, 3.5, 0.3);
 				for (LivingEntity enemy : enemiesNear(player, end, 5.0)) {
 					hit(level, player, enemy, 3.0f);
 					knock(enemy, end, 1.0, 0.6);
