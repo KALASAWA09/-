@@ -129,7 +129,7 @@ public final class SoulManager {
 	}
 
 	public static int essenceGain(SoulData data, int base) {
-		int gain = data.soulTitle() == SoulTitle.DEVOURER ? base + base / 2 : base;
+		int gain = base;
 		// ไส้กรองแก่น: +1/+2/+3 on every gain.
 		return data.isSoulless() ? gain : gain + data.level(SoulPower.ESSENCE_SIPHON);
 	}
@@ -311,6 +311,9 @@ public final class SoulManager {
 		}
 		if (killer.hasEffect(Effects.get("invisibility"))) {
 			killerData.invisKills++;
+		}
+		if (com.kalasawa.sacredsouls.power.PowerHandler.isCold(killer)) {
+			killerData.coldKills++;
 		}
 		boolean victimHadSoul = !get(victim).isSoulless();
 		set(killer, killerData);

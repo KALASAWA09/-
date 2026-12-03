@@ -6,7 +6,8 @@
 		"EntityMixin",
 		"FallingBlockEntityAccessor",
 		"LivingEntityMixin",
-		"MobAccessor"
+		"MobAccessor",
+		"PowderSnowBlockMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

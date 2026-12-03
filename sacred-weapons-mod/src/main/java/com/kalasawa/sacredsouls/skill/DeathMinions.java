@@ -21,6 +21,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -36,11 +37,16 @@ public final class DeathMinions {
 	public static final int MAX = 7;
 	private static final int LIFETIME = 30 * 20;
 	private static final String TAG = "sacredsouls_minion";
-	private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.HEAD,
+	public static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.HEAD,
 			EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
-	private record Minion(Mob mob, ServerPlayer owner, long until) {
+	/** A raised skeleton; the Reaper's thralls (reaper = true) are counted apart from the death skill's. */
+	private record Minion(Mob mob, ServerPlayer owner, long until, boolean reaper) {
 	}
+
+	/** ยมทูต: thralls last ten minutes, five at most per Reaper. */
+	public static final int REAPER_MAX = 5;
+	private static final int REAPER_LIFETIME = 10 * 60 * 20;
 
 	private static final List<Minion> MINIONS = new ArrayList<>();
 
@@ -89,33 +95,13 @@ public final class DeathMinions {
 			if (raised >= MAX) {
 				break;
 			}
-			Mob mob = EntityType.WITHER_SKELETON.create(level, EntitySpawnReason.MOB_SUMMONED);
-			if (mob == null) {
+			ItemStack[] gear = new ItemStack[SLOTS.length];
+			for (int k = 0; k < SLOTS.length; k++) {
+				gear[k] = victim.getItemBySlot(SLOTS[k]).copy();
+			}
+			if (spawn(level, owner, victim.position(), gear, victim.isAlive() ? victim : null, LIFETIME, false) == null) {
 				continue;
 			}
-			double a = level.random.nextDouble() * Math.PI * 2;
-			mob.setPos(victim.getX() + Math.cos(a) * 1.5, victim.getY(), victim.getZ() + Math.sin(a) * 1.5);
-			mob.setYRot((float) Math.toDegrees(a));
-			for (EquipmentSlot slot : SLOTS) {
-				mob.setItemSlot(slot, victim.getItemBySlot(slot).copy());
-			}
-			if (mob.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()) {
-				mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STONE_SWORD));
-			}
-			mob.addTag(TAG);
-			mob.setPersistenceRequired();
-			mob.setCustomName(com.kalasawa.sacredsouls.soul.SoulManager.msg("death_minion", owner.getName())
-					.withStyle(net.minecraft.ChatFormatting.DARK_PURPLE));
-			// Only we pick its targets: no turning on the caster.
-			((MobAccessor) mob).sacredsouls$targetSelector().removeAllGoals(goal -> true);
-			if (victim.isAlive()) {
-				mob.setTarget(victim);
-			}
-			// Listed before it joins the world: joining fires the load check, which drops unlisted minions.
-			MINIONS.add(new Minion(mob, owner, level.getGameTime() + LIFETIME));
-			level.addFreshEntity(mob);
-			level.sendParticles(ParticleTypes.SOUL, mob.getX(), mob.getY() + 1, mob.getZ(), 25, 0.4, 0.8, 0.4, 0.05);
-			level.sendParticles(ParticleTypes.SCULK_SOUL, mob.getX(), mob.getY() + 0.2, mob.getZ(), 10, 0.5, 0.1, 0.5, 0.02);
 			raised++;
 		}
 		if (raised > 0) {
@@ -123,6 +109,55 @@ public final class DeathMinions {
 			level.playSound(null, owner.getX(), owner.getY(), owner.getZ(), SoundEvents.EVOKER_PREPARE_SUMMON, SoundSource.PLAYERS, 1.5f, 0.7f);
 		}
 		return raised;
+	}
+
+	/**
+	 * ยมทูต: a Wither Skeleton rises where a slain player fell, in copies of their armor and weapon, and fights for
+	 * the Reaper for ten minutes. A sixth sends the oldest away.
+	 */
+	public static void raiseThrall(ServerLevel level, ServerPlayer owner, Vec3 at, ItemStack[] gear) {
+		List<Minion> mine = MINIONS.stream().filter(m -> m.reaper && m.owner == owner).toList();
+		for (int k = 0; k <= mine.size() - REAPER_MAX; k++) {
+			crumble(mine.get(k).mob);
+			MINIONS.remove(mine.get(k));
+		}
+		if (spawn(level, owner, at, gear, null, REAPER_LIFETIME, true) != null) {
+			level.playSound(null, at.x, at.y, at.z, SoundEvents.WITHER_SKELETON_AMBIENT, SoundSource.PLAYERS, 2.0f, 0.5f);
+			level.playSound(null, at.x, at.y, at.z, SoundEvents.SOUL_ESCAPE, SoundSource.PLAYERS, 1.5f, 0.6f);
+		}
+	}
+
+	private static Mob spawn(ServerLevel level, ServerPlayer owner, Vec3 at, ItemStack[] gear, LivingEntity target, int lifetime, boolean reaper) {
+		Mob mob = EntityType.WITHER_SKELETON.create(level, EntitySpawnReason.MOB_SUMMONED);
+		if (mob == null) {
+			return null;
+		}
+		double a = level.random.nextDouble() * Math.PI * 2;
+		double off = reaper ? 0.0 : 1.5;
+		mob.setPos(at.x + Math.cos(a) * off, at.y, at.z + Math.sin(a) * off);
+		mob.setYRot((float) Math.toDegrees(a));
+		for (int k = 0; k < SLOTS.length; k++) {
+			mob.setItemSlot(SLOTS[k], gear[k] == null ? ItemStack.EMPTY : gear[k]);
+			mob.setDropChance(SLOTS[k], 0.0f);
+		}
+		if (mob.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()) {
+			mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STONE_SWORD));
+		}
+		mob.addTag(TAG);
+		mob.setPersistenceRequired();
+		mob.setCustomName(com.kalasawa.sacredsouls.soul.SoulManager.msg("death_minion", owner.getName())
+				.withStyle(net.minecraft.ChatFormatting.DARK_PURPLE));
+		// Only we pick its targets: no turning on the caster.
+		((MobAccessor) mob).sacredsouls$targetSelector().removeAllGoals(goal -> true);
+		if (target != null) {
+			mob.setTarget(target);
+		}
+		// Listed before it joins the world: joining fires the load check, which drops unlisted minions.
+		MINIONS.add(new Minion(mob, owner, level.getGameTime() + lifetime, reaper));
+		level.addFreshEntity(mob);
+		level.sendParticles(ParticleTypes.SOUL, mob.getX(), mob.getY() + 1, mob.getZ(), 25, 0.4, 0.8, 0.4, 0.05);
+		level.sendParticles(ParticleTypes.SCULK_SOUL, mob.getX(), mob.getY() + 0.2, mob.getZ(), 10, 0.5, 0.1, 0.5, 0.02);
+		return mob;
 	}
 
 	/** Each tick: keep every minion on one of its caster's enemies, and send the expired ones away. */

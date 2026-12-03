@@ -30,8 +30,9 @@ import com.kalasawa.sacredsouls.spirit.Spirit;
  * A soulless body loses its title.
  */
 public final class TitleManager {
-	/** How many different soul items ผู้กลืนพันวิญญาณ needs (half of the 50). */
-	public static final int DEVOURER_KINDS = 25;
+	/** The King in the North: three hours of play in cold biomes, and five players killed there. */
+	public static final int NORTH_SECONDS = 3 * 60 * 60;
+	public static final int NORTH_KILLS = 5;
 	/** How long a player has to answer a title offer: five minutes. */
 	public static final int OFFER_TICKS = 5 * 60 * 20;
 	/** Titles each player has turned down, so they are not asked again and again. Cleared when their title changes. */
@@ -260,7 +261,7 @@ public final class TitleManager {
 			case WAR_GOD -> data.killStreak >= 10;
 			case REAPER -> data.soullessCaused >= 3;
 			case HEIR -> false; // Needs the awakening ritual at the shrine (phase 2).
-			case DEVOURER -> data.devoured.stream().filter(id -> !id.startsWith(SoulData.SPIRIT_PREFIX)).count() >= DEVOURER_KINDS;
+			case NORTH_KING -> data.coldSeconds >= NORTH_SECONDS && data.coldKills >= NORTH_KILLS;
 			case SPIRIT_KING -> java.util.Arrays.stream(Spirit.values()).allMatch(s -> data.devoured.contains(SoulData.SPIRIT_PREFIX + s.id));
 			case BERSERKER -> data.clutchWins >= 5;
 			case NAMELESS_SHADOW -> data.invisKills >= 5;

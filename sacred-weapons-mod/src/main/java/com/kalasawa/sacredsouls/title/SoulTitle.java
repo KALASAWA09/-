@@ -8,7 +8,7 @@ public enum SoulTitle {
 	WAR_GOD("war_god"),
 	REAPER("reaper"),
 	HEIR("heir"),
-	DEVOURER("devourer"),
+	NORTH_KING("devourer"), // The King in the North; replaced Devourer of Souls, id kept for saved data.
 	SPIRIT_KING("spirit_king"),
 	BERSERKER("berserker"),
 	NAMELESS_SHADOW("nameless_shadow"), // Shown as Shadow Assassin; id kept for saved data.

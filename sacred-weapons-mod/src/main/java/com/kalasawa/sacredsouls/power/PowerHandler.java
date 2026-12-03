@@ -56,12 +56,14 @@ import com.kalasawa.sacredsouls.soul.SoulData;
 import com.kalasawa.sacredsouls.soul.SoulManager;
 import com.kalasawa.sacredsouls.spirit.SpiritHandler;
 import com.kalasawa.sacredsouls.title.SoulTitle;
+import com.kalasawa.sacredsouls.skill.DeathMinions;
 import com.kalasawa.sacredsouls.title.TitleManager;
 
 /** Runs the 50 item powers and the 9 title abilities. All of them are passive or trigger on their own. */
 public final class PowerHandler {
 	private static final Identifier ROOT_KNOCKBACK = SacredSouls.id("root_knockback");
 	private static final Identifier BERSERKER_KNOCKBACK = SacredSouls.id("berserker_knockback");
+	private static final Identifier SHADOW_DAMAGE = SacredSouls.id("shadow_damage");
 	/** Most health one hit can give back through lifesteal (1 heart). damageTaken is already after armor. */
 	private static final float HEAL_CAP_PER_HIT = 2.0f;
 	/** Share of max health the time crystal restores. */
@@ -91,6 +93,10 @@ public final class PowerHandler {
 		String disabledPower;
 		long disabledUntil;
 		long guardianReadyAt;
+		long guardianShieldAt;
+		/** The King in the North: cold seconds not yet saved, and when the freezing blow is ready again. */
+		int pendingCold;
+		long northFreezeReady;
 		UUID comboTarget;
 		int comboCount;
 		long comboLast;
@@ -111,8 +117,8 @@ public final class PowerHandler {
 	}
 
 	private final Map<UUID, State> states = new HashMap<>();
+	private final Map<UUID, net.minecraft.world.item.ItemStack[]> reaperGear = new HashMap<>();
 	private final Map<UUID, Chain> chains = new HashMap<>();
-	private final Map<String, Long> stealCooldowns = new HashMap<>();
 	private final List<Temp> webs = new ArrayList<>();
 	private final List<Summon> summons = new ArrayList<>();
 
@@ -350,6 +356,7 @@ public final class PowerHandler {
 		SoulData data = SoulManager.get(player);
 
 		trackTravel(player, state, data);
+		trackCold(player, state, data);
 		LootSources.checkStats(player);
 		SoulManager.updateSoullessHealth(player, data);
 
@@ -419,6 +426,28 @@ public final class PowerHandler {
 		}
 
 		if (time % 100 == 0) {
+			TitleManager.checkConditions(player);
+		}
+	}
+
+	/** Whether the player stands in a biome cold enough to snow (The King in the North). */
+	public static boolean isCold(ServerPlayer player) {
+		Level level = player.level();
+		BlockPos pos = player.blockPosition();
+		return level.getBiome(pos).value().coldEnoughToSnow(pos, level.getSeaLevel());
+	}
+
+	/** Counts time spent in cold biomes, saved once a minute so the soul data is not resent every second. */
+	private void trackCold(ServerPlayer player, State state, SoulData data) {
+		if (data.isSoulless() || data.coldSeconds >= TitleManager.NORTH_SECONDS || !isCold(player)) {
+			return;
+		}
+		state.pendingCold++;
+		if (state.pendingCold >= 60 || data.coldSeconds + state.pendingCold >= TitleManager.NORTH_SECONDS) {
+			SoulData copy = data.copy();
+			copy.coldSeconds += state.pendingCold;
+			state.pendingCold = 0;
+			SoulManager.set(player, copy);
 			TitleManager.checkConditions(player);
 		}
 	}
@@ -501,6 +530,10 @@ public final class PowerHandler {
 	private void applyTitleBuffs(ServerPlayer player, ServerLevel level) {
 		SoulTitle title = title(player);
 		setTransientModifier(player, BERSERKER_KNOCKBACK, 0.5, title == SoulTitle.BERSERKER);
+		// มือสังหารเงา: +1 attack damage at night or anywhere dark.
+		boolean dark = level.isDarkOutside() || level.getMaxLocalRawBrightness(player.blockPosition()) <= 7;
+		setModifier(player, Attributes.ATTACK_DAMAGE, SHADOW_DAMAGE, 1.0, AttributeModifier.Operation.ADD_VALUE,
+				title == SoulTitle.NAMELESS_SHADOW && dark);
 		if (title == null) {
 			return;
 		}
@@ -512,20 +545,30 @@ public final class PowerHandler {
 				Effects.keep(player, "speed", 0, 40);
 			}
 			case GUARDIAN -> {
-				Effects.keep(player, "hero_of_the_village", 0, 40);
-				for (ServerPlayer ally : allies(player, level)) {
-					Effects.keep(ally, "regeneration", 0, 40);
+				Effects.keep(player, "regeneration", 0, 40);
+				// A standing two-heart shield, filled again every 30 seconds once it has taken a hit.
+				State state = state(player);
+				long time = level.getGameTime();
+				boolean shielded = player.hasEffect(Effects.get("absorption"));
+				if (!shielded || (player.getAbsorptionAmount() < 4.0f && time >= state.guardianShieldAt)) {
+					player.removeEffect(Effects.get("absorption"));
+					Effects.keep(player, "absorption", 0, 20 * 60 * 60);
+					state.guardianShieldAt = time + 600;
+				} else if (player.getAbsorptionAmount() >= 4.0f) {
+					state.guardianShieldAt = time + 600;
+				}
+			}
+			case NORTH_KING -> {
+				player.setTicksFrozen(0);
+				if (isCold(player)) {
+					Effects.keep(player, "resistance", 0, 40);
+					Effects.keep(player, "strength", 0, 40);
 				}
 			}
 			case BORDERLESS -> Effects.keep(player, "speed", 0, 40);
 			default -> {
 			}
 		}
-	}
-
-	private static List<ServerPlayer> allies(ServerPlayer player, ServerLevel level) {
-		return level.getEntitiesOfClass(ServerPlayer.class, player.getBoundingBox().inflate(8.0),
-				e -> e != player && player.getTeam() != null && player.isAlliedTo(e));
 	}
 
 	// ---------------------------------------------------------------- chains, webs, summons
@@ -583,9 +626,6 @@ public final class PowerHandler {
 			summon.entity().discard();
 			return true;
 		});
-		if (time % 1200 == 0) {
-			stealCooldowns.values().removeIf(until -> until < time);
-		}
 	}
 
 	// ---------------------------------------------------------------- damage hooks
@@ -638,7 +678,7 @@ public final class PowerHandler {
 			level.sendParticles(ParticleTypes.END_ROD, player.getX(), player.getY() + 1.0, player.getZ(), 10, 0.3, 0.5, 0.3, 0.05);
 			return false;
 		}
-		if (title(player) == SoulTitle.BORDERLESS && source.getEntity() != null && roll(player, data, 0.15f)) {
+		if (title(player) == SoulTitle.BORDERLESS && source.getEntity() != null && roll(player, data, 0.05f)) {
 			level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.5, player.getZ(), 8, 0.3, 0.3, 0.3, 0.02);
 			player.displayClientMessage(SoulManager.msg("dodge").withStyle(ChatFormatting.WHITE), true);
 			return false;
@@ -811,15 +851,15 @@ public final class PowerHandler {
 					}
 				}
 			}
-			case DEVOURER -> {
-				if (victim instanceof ServerPlayer target && !SoulManager.get(target).isSoulless()) {
-					String key = attacker.getUUID() + ">" + target.getUUID();
-					if (stealCooldowns.getOrDefault(key, 0L) <= level.getGameTime() && roll(attacker, data, 0.20f)) {
-						stealCooldowns.put(key, level.getGameTime() + 12000);
-						SoulManager.changeEnergy(target, -1);
-						SoulManager.changeEnergy(attacker, 1);
-						attacker.displayClientMessage(SoulManager.msg("energy_stolen", target.getName()).withStyle(ChatFormatting.DARK_PURPLE), true);
-					}
+			case NORTH_KING -> {
+				State northState = state(attacker);
+				if (level.getGameTime() >= northState.northFreezeReady && roll(attacker, data, 0.05f)) {
+					northState.northFreezeReady = level.getGameTime() + 400;
+					Effects.give(victim, "slowness", 9, 30);
+					Effects.give(victim, "mining_fatigue", 2, 30);
+					victim.setTicksFrozen(victim.getTicksRequiredToFreeze() + 30);
+					level.sendParticles(ParticleTypes.SNOWFLAKE, victim.getX(), victim.getY() + 1.0, victim.getZ(), 30, 0.3, 0.7, 0.3, 0.02);
+					level.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.PLAYER_HURT_FREEZE, SoundSource.PLAYERS, 1.0f, 0.8f);
 				}
 			}
 			default -> {
@@ -1084,6 +1124,15 @@ public final class PowerHandler {
 
 	/** Returns false to cancel the death (ผู้พิทักษ์). */
 	public boolean allowDeath(LivingEntity entity, DamageSource source) {
+		// ยมทูต: note what the victim wears now, before death empties their inventory, for the thrall that rises.
+		if (entity instanceof ServerPlayer dying && source.getEntity() instanceof ServerPlayer reaper && reaper != dying
+				&& title(reaper) == SoulTitle.REAPER) {
+			net.minecraft.world.item.ItemStack[] gear = new net.minecraft.world.item.ItemStack[DeathMinions.SLOTS.length];
+			for (int k = 0; k < gear.length; k++) {
+				gear[k] = dying.getItemBySlot(DeathMinions.SLOTS[k]).copy();
+			}
+			reaperGear.put(dying.getUUID(), gear);
+		}
 		if (entity instanceof ServerPlayer spiritOwner && !SpiritHandler.allowDeath(spiritOwner)) {
 			return false;
 		}
@@ -1095,7 +1144,7 @@ public final class PowerHandler {
 		if (state.guardianReadyAt > time) {
 			return true;
 		}
-		state.guardianReadyAt = time + 24000;
+		state.guardianReadyAt = time + 6000;
 		player.setHealth(1.0f);
 		player.removeAllEffects();
 		Effects.give(player, "regeneration", 1, 900);
@@ -1134,6 +1183,10 @@ public final class PowerHandler {
 			SoulManager.onPlayerKill(killer, victim);
 			if (title(killer) == SoulTitle.REAPER) {
 				killer.heal(10.0f);
+				net.minecraft.world.item.ItemStack[] gear = reaperGear.remove(victim.getUUID());
+				if (gear != null) {
+					DeathMinions.raiseThrall(level, killer, victim.position(), gear);
+				}
 			}
 		} else {
 			SoulData data = SoulManager.get(victim).copy();

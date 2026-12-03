@@ -28,7 +28,7 @@ public final class SoulData {
 	public static final int MAX_ENERGY = 10;
 	public static final int START_ENERGY = 5;
 
-	public static final Codec<SoulData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+	private static final com.mojang.serialization.MapCodec<SoulData> MAIN = RecordCodecBuilder.mapCodec(instance -> instance.group(
 			Codec.STRING.listOf().optionalFieldOf("slots", List.of()).forGetter(d -> d.slots),
 			Codec.INT.listOf().optionalFieldOf("levels", List.of()).forGetter(d -> d.levels),
 			Codec.INT.optionalFieldOf("essence", 0).forGetter(d -> d.essence),
@@ -46,6 +46,19 @@ public final class SoulData {
 			Codec.INT.optionalFieldOf("bred_seen", -1).forGetter(d -> d.bredSeen),
 			Codec.STRING.optionalFieldOf("spirit", "").forGetter(d -> d.spirit)
 	).apply(instance, SoulData::new));
+
+	/** Fields past the sixteen one record codec can hold, stored beside them in the same map. */
+	private static final com.mojang.serialization.MapCodec<int[]> EXTRA = RecordCodecBuilder.mapCodec(instance -> instance.group(
+			Codec.INT.optionalFieldOf("cold_seconds", 0).forGetter(a -> a[0]),
+			Codec.INT.optionalFieldOf("cold_kills", 0).forGetter(a -> a[1])
+	).apply(instance, (cold, kills) -> new int[] {cold, kills}));
+
+	public static final Codec<SoulData> CODEC = com.mojang.serialization.Codec.mapPair(MAIN, EXTRA).xmap(pair -> {
+		SoulData data = pair.getFirst();
+		data.coldSeconds = pair.getSecond()[0];
+		data.coldKills = pair.getSecond()[1];
+		return data;
+	}, data -> com.mojang.datafixers.util.Pair.of(data, new int[] {data.coldSeconds, data.coldKills})).codec();
 
 	public static final StreamCodec<RegistryFriendlyByteBuf, SoulData> STREAM_CODEC = ByteBufCodecs.fromCodecWithRegistries(CODEC);
 
@@ -66,6 +79,9 @@ public final class SoulData {
 	public int bredSeen;
 	/** The bound spirit as "id:level", or "" when the spirit slot is empty. */
 	public String spirit;
+	/** The King in the North: seconds spent in cold biomes, and players killed there. */
+	public int coldSeconds;
+	public int coldKills;
 
 	public SoulData(List<String> slots, List<Integer> levels, int essence, int energy, String title,
 			int killStreak, int soullessCaused, int clutchWins, int invisKills, long distance, int dimensions,
@@ -96,8 +112,11 @@ public final class SoulData {
 	}
 
 	public SoulData copy() {
-		return new SoulData(slots, levels, essence, energy, title, killStreak, soullessCaused, clutchWins, invisKills,
+		SoulData copy = new SoulData(slots, levels, essence, energy, title, killStreak, soullessCaused, clutchWins, invisKills,
 				distance, dimensions, titlesHeld, devoured, raidWinsSeen, bredSeen, spirit);
+		copy.coldSeconds = coldSeconds;
+		copy.coldKills = coldKills;
+		return copy;
 	}
 
 	public boolean isSoulless() {
