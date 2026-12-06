@@ -1299,7 +1299,7 @@ public final class SkillHandler {
 						strike(enemy.position());
 						spear(enemy.position(), index);
 						arc("arc" + index, previous.add(0, 1.0, 0), enemy.position().add(0, 1.0, 0), 8);
-						hit(level, player, enemy, 4.5f);
+						hit(level, player, enemy, 2.8f); // 3.5 hearts at the default 2.5 multiplier
 						Effects.give(enemy, "slowness", 2, 20);
 						BlockChanges.placeBriefly(level, player, enemy.blockPosition(), Blocks.FIRE.defaultBlockState(), 60);
 						lastSpot = enemy.position();
@@ -1309,7 +1309,7 @@ public final class SkillHandler {
 					strike(spot);
 					spear(spot, index);
 					for (LivingEntity enemy : enemiesNear(player, spot, 3.0)) {
-						hit(level, player, enemy, 4.5f);
+						hit(level, player, enemy, 2.8f); // 3.5 hearts at the default 2.5 multiplier
 					}
 					crater(level, player, spot, 1.5);
 					lastSpot = spot;
