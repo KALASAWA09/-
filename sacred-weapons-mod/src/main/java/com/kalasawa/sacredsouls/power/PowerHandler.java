@@ -781,11 +781,12 @@ public final class PowerHandler {
 		}
 
 		int ice = level(attacker, SoulPower.ETERNAL_ICE);
-		if (ice > 0 && roll(attacker, data, pick(ice, 0.15f, 0.20f, 0.25f))) {
-			int ticks = pick(ice, 20, 30, 40);
-			Effects.give(victim, "slowness", 9, ticks);
-			Effects.give(victim, "mining_fatigue", 2, ticks);
-			victim.setTicksFrozen(victim.getTicksRequiredToFreeze() + ticks);
+		// A chill, not a lock: a short slow, at most once every 12 seconds.
+		if (ice > 0 && ready(attacker, "eternal_ice") && roll(attacker, data, pick(ice, 0.08f, 0.10f, 0.12f))) {
+			cooldown(attacker, "eternal_ice", 240);
+			int ticks = 20;
+			Effects.give(victim, "slowness", pick(ice, 0, 1, 2), ticks);
+			victim.setTicksFrozen(Math.max(victim.getTicksFrozen(), victim.getTicksRequiredToFreeze() / 2));
 			level.sendParticles(ParticleTypes.SNOWFLAKE, victim.getX(), victim.getY() + 1.0, victim.getZ(), 20, 0.3, 0.6, 0.3, 0.02);
 		}
 
@@ -914,7 +915,7 @@ public final class PowerHandler {
 		int bloom = level(player, SoulPower.LIFEBLOOM);
 		if (bloom > 0 && state.prevFood >= 0 && food > state.prevFood && ready(player, "lifebloom")) {
 			cooldown(player, "lifebloom", 20);
-			player.heal(pick(bloom, 2, 4, 6));
+			player.heal(pick(bloom, 1, 2, 3));
 			level.sendParticles(ParticleTypes.HEART, player.getX(), player.getY() + 1.8, player.getZ(), 3, 0.3, 0.2, 0.3, 0.0);
 		}
 		state.prevFood = food;
@@ -931,7 +932,7 @@ public final class PowerHandler {
 
 	private void secondNewPowers(ServerPlayer player, ServerLevel level, State state) {
 		int skin = level(player, SoulPower.IRON_SKIN);
-		setModifier(player, Attributes.ARMOR, IRON_SKIN_ARMOR, pick(skin, 1.0f, 1.5f, 2.0f), AttributeModifier.Operation.ADD_VALUE, skin > 0);
+		setModifier(player, Attributes.ARMOR, IRON_SKIN_ARMOR, pick(skin, 2.0f, 3.0f, 4.0f), AttributeModifier.Operation.ADD_VALUE, skin > 0);
 
 		int bone = level(player, SoulPower.GIANT_BONE);
 		setModifier(player, Attributes.MAX_HEALTH, GIANT_BONE_HEALTH, pick(bone, 2, 4, 6), AttributeModifier.Operation.ADD_VALUE, bone > 0);
@@ -943,7 +944,7 @@ public final class PowerHandler {
 		setModifier(player, Attributes.MOVEMENT_SPEED, SWIFT_HOOF_SPEED, pick(hoof, 0.10f, 0.15f, 0.20f), AttributeModifier.Operation.ADD_MULTIPLIED_BASE, hoof > 0);
 
 		int moon = level(player, SoulPower.BLOOD_MOON);
-		setModifier(player, Attributes.ATTACK_DAMAGE, BLOOD_MOON_DAMAGE, pick(moon, 1, 2, 3), AttributeModifier.Operation.ADD_VALUE, moon > 0 && (isNight(level) || level.dimension() == Level.NETHER));
+		setModifier(player, Attributes.ATTACK_DAMAGE, BLOOD_MOON_DAMAGE, pick(moon, 1.0f, 1.5f, 2.0f), AttributeModifier.Operation.ADD_VALUE, moon > 0 && (isNight(level) || level.dimension() == Level.NETHER));
 
 		int tide = level(player, SoulPower.TIDE_PEARL);
 		if (tide > 0 && player.isInWater()) {
@@ -1012,6 +1013,10 @@ public final class PowerHandler {
 		int mantis = level(attacker, SoulPower.MANTIS_BLADE);
 		if (mantis > 0 && victim.getHealth() >= victim.getMaxHealth()) {
 			amount += base * pick(mantis, 0.10f, 0.17f, 0.25f);
+		}
+		// ตราล่า: hits on a glowing enemy land 10% harder.
+		if (level(attacker, SoulPower.HUNTER_MARK) > 0 && victim.hasEffect(Effects.get("glowing"))) {
+			amount += base * 0.10f;
 		}
 		int axe = level(attacker, SoulPower.EXECUTIONER_AXE);
 		if (axe > 0 && victim.getHealth() < victim.getMaxHealth() * 0.3f) {
