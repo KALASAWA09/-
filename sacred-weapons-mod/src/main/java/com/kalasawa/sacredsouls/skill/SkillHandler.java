@@ -29,6 +29,9 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -151,6 +154,9 @@ public final class SkillHandler {
 	 */
 	private static void hit(ServerLevel level, ServerPlayer player, LivingEntity target, float amount) {
 		float total = amount * (float) SkillConfig.damageMultiplier;
+		if (shieldBlocks(level, player, target, total)) {
+			return;
+		}
 		float trueShare = target instanceof Player ? 0.7f : 0.4f;
 		float before = target.getHealth() + target.getAbsorptionAmount();
 		target.invulnerableTime = 0;
@@ -167,6 +173,28 @@ public final class SkillHandler {
 		level.playSound(null, target.getX(), target.getY(), target.getZ(), SoundEvents.PLAYER_ATTACK_STRONG, SoundSource.PLAYERS, 1.2f, 0.7f);
 		level.sendParticles(ParticleTypes.CRIT, true, true, target.getX(), target.getY() + 1.0, target.getZ(), 12, 0.4, 0.5, 0.4, 0.3);
 		level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, true, true, target.getX(), target.getY() + 1.2, target.getZ(), 4, 0.3, 0.3, 0.3, 0.1);
+	}
+
+	/**
+	 * A raised shield facing the caster stops a skill's hit completely, like it stops a sword. The shield pays for
+	 * it in durability: one point for every point of damage it held back, so a heavy skill wears it down fast.
+	 */
+	private static boolean shieldBlocks(ServerLevel level, ServerPlayer caster, LivingEntity target, float damage) {
+		ItemStack shield = target.getItemBlockingWith();
+		if (shield == null || shield.isEmpty()) {
+			return false;
+		}
+		Vec3 toCaster = caster.position().subtract(target.position()).multiply(1, 0, 1);
+		Vec3 facing = target.getViewVector(1.0f).multiply(1, 0, 1);
+		if (toCaster.lengthSqr() > 1.0E-4 && facing.lengthSqr() > 1.0E-4 && toCaster.normalize().dot(facing.normalize()) < 0) {
+			return false; // Hit from behind: the shield does not help.
+		}
+		InteractionHand hand = target.getUsedItemHand();
+		shield.hurtAndBreak(Math.max(1, Mth.ceil(damage)), target,
+				hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
+		level.playSound(null, target.getX(), target.getY(), target.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 1.0f,
+				0.8f + level.random.nextFloat() * 0.4f);
+		return true;
 	}
 
 	// ---------------------------------------------------------------- cooldowns

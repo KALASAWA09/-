@@ -941,7 +941,7 @@ public final class PowerHandler {
 		}
 
 		int hoof = level(player, SoulPower.SWIFT_HOOF);
-		setModifier(player, Attributes.MOVEMENT_SPEED, SWIFT_HOOF_SPEED, pick(hoof, 0.10f, 0.15f, 0.20f), AttributeModifier.Operation.ADD_MULTIPLIED_BASE, hoof > 0);
+		setModifier(player, Attributes.MOVEMENT_SPEED, SWIFT_HOOF_SPEED, pick(hoof, 0.05f, 0.08f, 0.12f), AttributeModifier.Operation.ADD_MULTIPLIED_BASE, hoof > 0);
 
 		int moon = level(player, SoulPower.BLOOD_MOON);
 		setModifier(player, Attributes.ATTACK_DAMAGE, BLOOD_MOON_DAMAGE, pick(moon, 1.0f, 1.5f, 2.0f), AttributeModifier.Operation.ADD_VALUE, moon > 0 && (isNight(level) || level.dimension() == Level.NETHER));
