@@ -42,7 +42,15 @@ public final class TitleManager {
 	}
 
 	public static Map<String, String> holders(MinecraftServer server) {
-		return server.overworld().getAttachedOrCreate(ModAttachments.TITLE_HOLDERS);
+		Map<String, String> holders = server.overworld().getAttachedOrCreate(ModAttachments.TITLE_HOLDERS);
+		if (holders.keySet().stream().anyMatch(id -> !id.equals(SoulTitle.migrate(id)))) {
+			// A world saved before the titles were renamed: carry its holders over to the new ids.
+			Map<String, String> renamed = new HashMap<>();
+			holders.forEach((id, holder) -> renamed.put(SoulTitle.migrate(id), holder));
+			setHolders(server, renamed);
+			return Map.copyOf(renamed);
+		}
+		return holders;
 	}
 
 	public static void setHolders(MinecraftServer server, Map<String, String> holders) {

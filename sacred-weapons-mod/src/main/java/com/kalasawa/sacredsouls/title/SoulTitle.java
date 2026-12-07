@@ -8,10 +8,10 @@ public enum SoulTitle {
 	WAR_GOD("war_god"),
 	REAPER("reaper"),
 	HEIR("heir"),
-	NORTH_KING("devourer"), // The King in the North; replaced Devourer of Souls, id kept for saved data.
+	NORTH_KING("king_in_the_north"),
 	SPIRIT_KING("spirit_king"),
 	BERSERKER("berserker"),
-	NAMELESS_SHADOW("nameless_shadow"), // Shown as Shadow Assassin; id kept for saved data.
+	NAMELESS_SHADOW("shadow_assassin"),
 	GUARDIAN("guardian"),
 	BORDERLESS("borderless");
 
@@ -40,10 +40,22 @@ public enum SoulTitle {
 		return Component.translatable("title.sacredsouls." + id + ".proc");
 	}
 
+	/** Ids from before the titles were renamed, read as their new ones so saved worlds keep their titles. */
+	public static String migrate(String id) {
+		if ("devourer".equals(id)) {
+			return "king_in_the_north";
+		}
+		if ("nameless_shadow".equals(id)) {
+			return "shadow_assassin";
+		}
+		return id;
+	}
+
 	public static SoulTitle byId(String id) {
 		if (id == null || id.isEmpty()) {
 			return null;
 		}
+		id = migrate(id);
 		for (SoulTitle title : values()) {
 			if (title.id.equals(id)) {
 				return title;

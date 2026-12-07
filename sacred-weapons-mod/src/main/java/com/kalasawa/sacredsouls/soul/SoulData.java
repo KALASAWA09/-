@@ -93,14 +93,14 @@ public final class SoulData {
 		}
 		this.essence = essence;
 		this.energy = energy;
-		this.title = title;
+		this.title = com.kalasawa.sacredsouls.title.SoulTitle.migrate(title);
 		this.killStreak = killStreak;
 		this.soullessCaused = soullessCaused;
 		this.clutchWins = clutchWins;
 		this.invisKills = invisKills;
 		this.distance = distance;
 		this.dimensions = dimensions;
-		this.titlesHeld = new ArrayList<>(titlesHeld);
+		this.titlesHeld = new ArrayList<>(titlesHeld.stream().map(com.kalasawa.sacredsouls.title.SoulTitle::migrate).distinct().toList());
 		this.devoured = new ArrayList<>(devoured);
 		this.raidWinsSeen = raidWinsSeen;
 		this.bredSeen = bredSeen;
