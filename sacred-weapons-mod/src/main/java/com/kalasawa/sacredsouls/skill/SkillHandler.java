@@ -380,6 +380,33 @@ public final class SkillHandler {
 		crater(level, owner, center, radius, 0);
 	}
 
+	/**
+	 * A ball-shaped blast in the air, like a Wither's when it finishes charging: it tears out everything around it,
+	 * above and to the sides as well as below, with a ragged edge, and flings part of it outward. The part below the
+	 * centre is flattened, so the ground under it becomes a shallow bowl rather than a pit.
+	 */
+	private static void sphereBlast(ServerLevel level, ServerPlayer owner, Vec3 center, double radius, double debrisChance) {
+		BlockPos base = BlockPos.containing(center);
+		int r = (int) Math.ceil(radius + 1);
+		RandomSource random = level.random;
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dy = -r; dy <= r; dy++) {
+				for (int dz = -r; dz <= r; dz++) {
+					double d = Math.sqrt(dx * dx + dz * dz + (dy < 0 ? dy * dy * 1.6 : dy * dy));
+					if (d > radius + 1 || (d > radius - 1 && random.nextDouble() < 0.5)) {
+						continue; // A ragged edge, as a real explosion leaves.
+					}
+					BlockPos pos = base.offset(dx, dy, dz);
+					BlockState was = level.getBlockState(pos);
+					if (BlockChanges.breakBlock(level, owner, pos, true, regrow()) && random.nextDouble() < debrisChance) {
+						Vec3 out = new Vec3(dx, dy, dz).normalize().scale(0.5 + random.nextDouble() * 0.6);
+						Debris.throwBlock(level, pos, was, out.add(0, 0.35, 0), 80);
+					}
+				}
+			}
+		}
+	}
+
 	/** A crater that also flings a share of the blocks it tears up out of the hole, like a real blast. */
 	private static void crater(ServerLevel level, ServerPlayer owner, Vec3 center, double radius, double debrisChance) {
 		BlockPos base = BlockPos.containing(center);
@@ -461,6 +488,8 @@ public final class SkillHandler {
 		final Vec3 start;
 		final Vec3 direction;
 		final List<LivingEntity> marked = new ArrayList<>();
+		/** The Spirit King's crater, shared by its three waves: what each column carved, and which blocks are burnt. */
+		final CraterMemory crater = new CraterMemory();
 		final List<LivingEntity> wallCheck = new ArrayList<>();
 		final List<LivingEntity> bolts = new ArrayList<>();
 		final List<Vec3> extra = new ArrayList<>();
@@ -594,7 +623,7 @@ public final class SkillHandler {
 					enemy.igniteForSeconds(5.0f);
 					knock(enemy, target, 1.4, 0.7);
 				}
-				crater(level, player, target, 4.0);
+				crater(level, player, target, 7.0, 0.25);
 				scatterFire(target, 7.0, 0.35f);
 			}
 			// The shockwave rolls outward as a ring of flame.
@@ -616,7 +645,7 @@ public final class SkillHandler {
 						hit(level, player, enemy, 3.0f);
 						enemy.igniteForSeconds(3.0f);
 					}
-					crater(level, player, at, 2.0);
+					crater(level, player, at, 3.5, 0.15);
 				}
 			}
 			if (step % 5 == 0) {
@@ -697,7 +726,7 @@ public final class SkillHandler {
 					knock(enemy, target, 0.8, 0.5);
 				}
 				player.heal(6.0f);
-				crater(level, player, target, 2.5);
+				crater(level, player, target, 5.0, 0.2);
 				surface(level, target, 9.0, (pos, state) -> {
 					if (state.is(Blocks.GRASS_BLOCK)) {
 						BlockChanges.replace(level, player, pos, Blocks.DIRT.defaultBlockState(), true, regrow());
@@ -822,18 +851,13 @@ public final class SkillHandler {
 					enemy.hurtMarked = true;
 					wallCheck.add(enemy);
 				}
-				for (double side = -2.0; side <= 2.0; side += 1.0) {
-					Vec3 at = start.add(direction.scale(front)).add(-direction.z * side, 0, direction.x * side);
-					for (int dy = 0; dy <= 3; dy++) {
-						// The dragon bores straight through: walls, hills and trees in its path are torn away,
-						// and some of what it rips loose is flung ahead of it in the spray.
-						BlockPos pos = BlockPos.containing(at).above(dy);
-						BlockState was = level.getBlockState(pos);
-						if (BlockChanges.breakBlock(level, player, pos, true, regrow()) && level.random.nextDouble() < 0.25) {
-							Debris.throwBlock(level, pos, was, new Vec3(direction.x * 0.9 - direction.z * side * 0.15,
-									0.5 + level.random.nextDouble() * 0.4, direction.z * 0.9 + direction.x * side * 0.15), 60);
-						}
-					}
+			}
+			// Like a Wither, the dragon breaks whatever its body touches: head, neck and every coil of its body
+			// tear through hills, walls and trees along the path it actually flies, and the head flings some ahead.
+			if (step <= 13 + DRAGON_LENGTH) {
+				carveAround(head, 2.3, 0.2);
+				for (int i = 0; i < DRAGON_LENGTH; i++) {
+					carveAround(back(1.7 + i * 1.3), i >= DRAGON_LENGTH - 2 ? 1.2 : 1.7, 0);
 				}
 			}
 			if (step == 13) {
@@ -844,7 +868,7 @@ public final class SkillHandler {
 				far(ParticleTypes.CLOUD, end.add(0, 2, 0), 25, 2.5, 1.0, 2.5, 0.05);
 				sound(level, end, SoundEvents.PLAYER_SPLASH_HIGH_SPEED, 3.0f, 0.5f);
 				sound(level, end, SoundEvents.GENERIC_EXPLODE, 1.5f, 1.2f);
-				crater(level, player, end, 3.5, 0.3);
+				crater(level, player, end, 6.0, 0.3);
 				for (LivingEntity enemy : enemiesNear(player, end, 5.0)) {
 					hit(level, player, enemy, 3.0f);
 					knock(enemy, end, 1.0, 0.6);
@@ -862,6 +886,35 @@ public final class SkillHandler {
 			}
 			if (step >= 13 + DRAGON_LENGTH + 4) {
 				done = true;
+			}
+		}
+
+		/** Breaks the blocks within a ball around one part of the dragon, flinging some of them along its flight. */
+		void carveAround(Vec3 at, double radius, double debrisChance) {
+			BlockPos base = BlockPos.containing(at);
+			int r = (int) Math.ceil(radius);
+			for (int dx = -r; dx <= r; dx++) {
+				for (int dy = -r; dy <= r; dy++) {
+					for (int dz = -r; dz <= r; dz++) {
+						if (dx * dx + dy * dy + dz * dz > radius * radius) {
+							continue;
+						}
+						BlockPos pos = base.offset(dx, dy, dz);
+						double fx0 = pos.getX() + 0.5 - start.x;
+						double fz0 = pos.getZ() + 0.5 - start.z;
+						if (fx0 * fx0 + fz0 * fz0 < 3.5 * 3.5 && pos.getY() < start.y) {
+							continue; // Where it coiled round the caster, the ground under their feet is left alone.
+						}
+						BlockState was = level.getBlockState(pos);
+						if (was.isAir()) {
+							continue;
+						}
+						if (BlockChanges.breakBlock(level, player, pos, true, regrow()) && level.random.nextDouble() < debrisChance) {
+							Debris.throwBlock(level, pos, was, new Vec3(direction.x * 0.9 + (level.random.nextDouble() - 0.5) * 0.4,
+									0.5 + level.random.nextDouble() * 0.4, direction.z * 0.9 + (level.random.nextDouble() - 0.5) * 0.4), 60);
+						}
+					}
+				}
 			}
 		}
 
@@ -969,6 +1022,7 @@ public final class SkillHandler {
 					String name = "grave" + i;
 					fx.model(name, "death_grave", at, q, new Vec3(0, 0.5 * GRAVE - 2.6, 0), GRAVE);
 					fx.later(2 + i, () -> fx.move(name, q, new Vec3(0, 0.5 * GRAVE, 0), GRAVE, 8));
+					fx.later(2 + i, () -> crater(level, player, at, 2.5, 0.25)); // The grave heaves up out of the earth.
 					double b = i * Math.PI / 4;
 					Vec3 spot = ground(level, start.add(Math.cos(b) * 6.5, 2, Math.sin(b) * 6.5));
 					float[] turn = FxStage.yaw(b * 3);
@@ -998,6 +1052,7 @@ public final class SkillHandler {
 				for (LivingEntity enemy : enemiesNear(player, center, 9.0)) {
 					float before = enemy.getHealth();
 					hit(level, player, enemy, 7.0f);
+					crater(level, player, ground(level, enemy.position().add(0, 1, 0)), 2.5, 0.2); // The lily bursts from the ground.
 					Effects.give(enemy, "wither", 1, 80);
 					Effects.give(enemy, "slowness", 6, 30);
 					dealt += Math.max(0, before - enemy.getHealth());
@@ -1102,9 +1157,9 @@ public final class SkillHandler {
 				}
 				// The ground around is torn loose block by block and dragged spinning into the hole.
 				if (step % 2 == 0 && step < 96) {
-					for (int i = 0; i < 5 && !Debris.full(); i++) {
+					for (int i = 0; i < 10 && !Debris.full(); i++) {
 						double a = level.random.nextDouble() * Math.PI * 2;
-						double r = 2.5 + level.random.nextDouble() * 8.5;
+						double r = 2.5 + level.random.nextDouble() * 11.5;
 						int x = Mth.floor(start.x + Math.cos(a) * r);
 						int z = Mth.floor(start.z + Math.sin(a) * r);
 						int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
@@ -1177,18 +1232,21 @@ public final class SkillHandler {
 				}
 				far(ParticleTypes.EXPLOSION_EMITTER, core, 1, 0, 0, 0, 0);
 				far(ParticleTypes.LARGE_SMOKE, core, 40, 2.0, 1.0, 2.0, 0.15);
+				// The hole itself goes off like a Wither breaking free: a great ball of a blast tears out all around it.
+				sphereBlast(level, player, core, 8.5, 0.12);
+				sound(level, core, SoundEvents.WITHER_SPAWN, 3.0f, 0.8f);
 				sound(level, start, SoundEvents.GENERIC_EXPLODE, 3.0f, 0.5f);
 				for (LivingEntity enemy : enemiesNear(player, start, 10.0)) {
 					hit(level, player, enemy, 5.0f);
 					knock(enemy, start, 1.2, 0.6);
 				}
 				// The ground around goes up in a ring of mid-sized blasts. The caster's own footing is left alone.
-				for (int i = 0; i < 6; i++) {
-					double angle = i * Math.PI / 3 + level.random.nextDouble() * 0.6;
-					double r = 6.5 + level.random.nextDouble() * 2.5;
+				for (int i = 0; i < 8; i++) {
+					double angle = i * Math.PI / 4 + level.random.nextDouble() * 0.5;
+					double r = 8.0 + level.random.nextDouble() * 4.0;
 					Vec3 spot = ground(level, start.add(Math.cos(angle) * r, 4, Math.sin(angle) * r));
 					fx.later(2 + i * 2, () -> {
-						crater(level, player, spot, 3.0, 0.3);
+						crater(level, player, spot, 4.5, 0.3);
 						far(ParticleTypes.EXPLOSION_EMITTER, spot.add(0, 1, 0), 1, 0, 0, 0, 0);
 						far(ParticleTypes.LARGE_SMOKE, spot.add(0, 1, 0), 15, 1.2, 0.8, 1.2, 0.08);
 						sound(level, spot, SoundEvents.GENERIC_EXPLODE, 2.0f, 0.7f + level.random.nextFloat() * 0.2f);
@@ -1311,7 +1369,7 @@ public final class SkillHandler {
 					for (LivingEntity enemy : enemiesNear(player, spot, 3.0)) {
 						hit(level, player, enemy, 2.8f); // 3.5 hearts at the default 2.5 multiplier
 					}
-					crater(level, player, spot, 1.5);
+					crater(level, player, spot, 3.0, 0.2);
 					lastSpot = spot;
 				}
 			}
@@ -1338,7 +1396,7 @@ public final class SkillHandler {
 					hit(level, player, enemy, 4.0f);
 					knock(enemy, spot, 1.0, 0.6);
 				}
-				crater(level, player, spot, 1.5);
+				crater(level, player, spot, 5.0, 0.3);
 			}
 			if (finale > 0 && step > finale + 22) {
 				done = true;
@@ -1442,6 +1500,7 @@ public final class SkillHandler {
 						float[] lean = FxStage.tiltOut(angle, 0.2 + ringIndex * 0.1, level.random.nextDouble() * 6);
 						fx.model(name, "ice_spire", base, lean, new Vec3(0, -0.5, 0), size, 0.01, size);
 						fx.move(name, lean, new Vec3(0, size * 0.9, 0), size, size, size, 3);
+						crater(level, player, base, 1.5 + ringIndex * 0.5, 0.2); // The spire tears the ground open.
 						far(ICE_DUST, base.add(0, size, 0), 2, 0.3, size * 0.6, 0.3, 0);
 					}
 					sound(level, start, SoundEvents.GLASS_PLACE, 2.0f, 0.6f + ringIndex * 0.2f);
@@ -1530,7 +1589,7 @@ public final class SkillHandler {
 					Effects.give(enemy, "weakness", 0, 100);
 					knock(enemy, at, 1.3, 0.7);
 				}
-				crater(level, player, at, 3.0);
+				crater(level, player, at, 6.0, 0.25);
 				fx.kill("circle");
 				shockwave("wave", "blood_wave", at, 8.5, 8);
 			}
@@ -1704,7 +1763,7 @@ public final class SkillHandler {
 					}
 					if (SkillConfig.ultimateBreaksBlocks) {
 						BlockChanges.queue(new CraterJob(level, player, start, from, reach[w], radius,
-								SkillConfig.ultimateRegrowSeconds * 20 + w * 40));
+								SkillConfig.ultimateRegrowSeconds * 20 + w * 40, crater));
 					}
 				}
 				// Each wave strikes everything inside its front once, so the centre takes all three.
@@ -1777,6 +1836,14 @@ public final class SkillHandler {
 	 * Both scale with the radius, and the bowl is sharper than the cut above, so the far edge only loses
 	 * what stands on the ground.
 	 */
+	/** What the waves of one blast have carved so far, so the walls between them are burnt as well. */
+	static final class CraterMemory {
+		/** Column (x, z) to {lowest carved y, highest carved y}. */
+		final Map<Long, int[]> carved = new HashMap<>();
+		/** Blocks already burnt, so none is burnt twice (that would make it regrow burnt). */
+		final java.util.Set<Long> burnt = new java.util.HashSet<>();
+	}
+
 	private static final class CraterJob implements BlockChanges.Job {
 		/** Marks a column whose chunk was not loaded when the blast was planned: its top is read when it is reached. */
 		private static final int TOP_UNKNOWN = Integer.MIN_VALUE;
@@ -1795,9 +1862,12 @@ public final class SkillHandler {
 		private final double full;
 		private final int centerX;
 		private final int centerZ;
+		private final CraterMemory memory;
 
-		CraterJob(ServerLevel level, ServerPlayer owner, Vec3 center, double inner, double outer, double full, int regrowTicks) {
+		CraterJob(ServerLevel level, ServerPlayer owner, Vec3 center, double inner, double outer, double full, int regrowTicks,
+				CraterMemory memory) {
 			this.level = level;
+			this.memory = memory;
 			this.full = full;
 			double maxDepth = Mth.clamp(full / 7.5, 8, 20);
 			this.owner = owner;
@@ -1812,7 +1882,7 @@ public final class SkillHandler {
 			for (int dx = -r; dx <= r; dx++) {
 				for (int dz = -r; dz <= r; dz++) {
 					double d = Math.sqrt(dx * dx + dz * dz);
-					if (d > inner && d <= outer) {
+					if ((d > inner || inner <= 0) && d <= outer) {
 						double shape = 1.0 - (d / full) * (d / full);
 						int depth = (int) Math.round(maxDepth * shape * shape);
 						// Whatever stands inside a dome over the blast goes: tall at the centre, curving down to the edge,
@@ -1831,11 +1901,7 @@ public final class SkillHandler {
 			// Below the bowl, keep going while there is water or lava, so a lake or the sea is drained to its bed.
 			while (column < 0 || (y < bottom && !fluidBelow())) {
 				if (column >= 0) {
-					int[] done = columns.get(column);
-					scorch(done, y, true);
-					if (done[5] == 1) {
-						scorch(done, done[2] + 1, false);
-					}
+					finish(columns.get(column), y);
 				}
 				column++;
 				if (column >= columns.size()) {
@@ -1861,24 +1927,67 @@ public final class SkillHandler {
 		}
 
 		/**
-		 * Burns the floor of a finished column: a black scar that is solid charcoal and magma near the centre and
-		 * breaks up into scorched patches and streaks towards the edge, with fires left burning here and there.
+		 * Burns every surface a finished column leaves bare: its floor, the roof over it where the dome cut into a
+		 * mountain, and the side walls next to it, whether those face ground the blast did not reach or a neighbour
+		 * that was carved shallower or deeper. Nothing the blast touched is left unburnt, corners included.
 		 */
-		private void scorch(int[] c, int floorY, boolean ground) {
-			BlockPos floor = new BlockPos(c[0], floorY, c[1]);
-			BlockState state = level.getBlockState(floor);
-			if (state.isAir() || !level.getFluidState(floor).isEmpty() || state.hasBlockEntity()) {
-				return;
-			}
+		private void finish(int[] c, int floorY) {
+			int low = floorY + 1;
+			int high = c[2];
 			double d = c[4] / 100.0 / full;
-			// Streaks radiating from the centre keep the scar from looking like a flat disc.
-			double angle = Math.atan2(c[1] - centerZ, c[0] - centerX);
-			double streak = 0.5 + 0.5 * Math.sin(angle * 23) * Math.sin(angle * 7 + 1.3);
-			double chance = d < 0.7 ? 1.0 : 1.0 - (d - 0.7) / 0.3 * (0.6 - streak * 0.5);
-			RandomSource random = level.random;
-			if (random.nextDouble() > chance) {
+			burn(c[0], floorY, c[1], d, true);
+			if (c[5] == 1) {
+				burn(c[0], high + 1, c[1], d, false);
+			}
+			if (high < low) {
+				return; // Nothing was carved here (an unloaded chunk): it has no walls.
+			}
+			memory.carved.put(key(c[0], c[1]), new int[] {low, high});
+			for (int[] side : SIDES) {
+				int nx = c[0] + side[0];
+				int nz = c[1] + side[1];
+				int ox = nx - centerX;
+				int oz = nz - centerZ;
+				double nd = Math.sqrt(ox * ox + oz * oz) / full;
+				int[] other = memory.carved.get(key(nx, nz));
+				if (other != null) {
+					// A neighbour already carved: burn each side's wall where the other went higher or deeper.
+					wall(nx, nz, nd, low, high, other[0], other[1]);
+					wall(c[0], c[1], d, other[0], other[1], low, high);
+				} else if (nd > 1.0) {
+					// Ground outside the blast: its whole face towards the crater is burnt.
+					wall(nx, nz, nd, low, high, Integer.MAX_VALUE, Integer.MIN_VALUE);
+				}
+				// Otherwise the neighbour is still to come, and burns this shared wall when it is done.
+			}
+		}
+
+		private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+		private static long key(int x, int z) {
+			return ((long) x << 32) ^ (z & 0xffffffffL);
+		}
+
+		/** Burns the blocks of column (x, z) from {@code low} to {@code high} that it did not carve itself. */
+		private void wall(int x, int z, double d, int low, int high, int keptLow, int keptHigh) {
+			for (int wy = low; wy <= high; wy++) {
+				if (wy < keptLow || wy > keptHigh) {
+					burn(x, wy, z, d, false);
+				}
+			}
+		}
+
+		/** Turns one block into charcoal, magma, blackstone and the like, darker towards the centre of the blast. */
+		private void burn(int x, int by, int z, double d, boolean ground) {
+			BlockPos pos = new BlockPos(x, by, z);
+			if (!memory.burnt.add(pos.asLong())) {
 				return;
 			}
+			BlockState state = level.getBlockState(pos);
+			if (state.isAir() || !level.getFluidState(pos).isEmpty() || state.hasBlockEntity()) {
+				return;
+			}
+			RandomSource random = level.random;
 			double roll = random.nextDouble();
 			BlockState burnt;
 			if (d < 0.25) {
@@ -1888,12 +1997,12 @@ public final class SkillHandler {
 				burnt = roll < 0.05 ? Blocks.MAGMA_BLOCK.defaultBlockState() : roll < 0.4 ? Blocks.BLACKSTONE.defaultBlockState()
 						: roll < 0.7 ? Blocks.BASALT.defaultBlockState() : Blocks.SOUL_SOIL.defaultBlockState();
 			} else {
-				burnt = roll < 0.45 ? Blocks.SOUL_SOIL.defaultBlockState() : roll < 0.6 ? Blocks.COARSE_DIRT.defaultBlockState()
-						: roll < 0.85 ? Blocks.BLACKSTONE.defaultBlockState() : Blocks.COAL_BLOCK.defaultBlockState();
+				burnt = roll < 0.4 ? Blocks.SOUL_SOIL.defaultBlockState() : roll < 0.6 ? Blocks.BLACKSTONE.defaultBlockState()
+						: roll < 0.8 ? Blocks.BASALT.defaultBlockState() : Blocks.COAL_BLOCK.defaultBlockState();
 			}
-			// The dome's roof, where it cuts into a mountain, is burnt the same way as the floor (without fires).
-			if (BlockChanges.replace(level, owner, floor, burnt, false, regrowTicks) && ground && d < 0.6 && random.nextDouble() < 0.015) {
-				BlockChanges.placeBriefly(level, owner, floor.above(), Blocks.FIRE.defaultBlockState(), Math.min(regrowTicks, 400));
+			// Fires burn here and there on the floor; walls and roofs are only blackened.
+			if (BlockChanges.replace(level, owner, pos, burnt, false, regrowTicks) && ground && d < 0.6 && random.nextDouble() < 0.015) {
+				BlockChanges.placeBriefly(level, owner, pos.above(), Blocks.FIRE.defaultBlockState(), Math.min(regrowTicks, 400));
 			}
 		}
 
