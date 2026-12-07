@@ -1778,8 +1778,10 @@ public final class SkillHandler {
 	 * what stands on the ground.
 	 */
 	private static final class CraterJob implements BlockChanges.Job {
-		/** How far above the caster's feet the blast still flattens the land. */
-		private static final int SURFACE_CAP = 80;
+		/** Marks a column whose chunk was not loaded when the blast was planned: its top is read when it is reached. */
+		private static final int TOP_UNKNOWN = Integer.MIN_VALUE;
+		/** How high the blast's dome reaches above the caster's feet at the centre; it curves down to nothing at the edge. */
+		private final int domeHeight;
 		/** How far below the bowl the blast still drains water and lava. */
 		private static final int FLUID_REACH = 64;
 		private final ServerLevel level;
@@ -1798,8 +1800,8 @@ public final class SkillHandler {
 			this.level = level;
 			this.full = full;
 			double maxDepth = Mth.clamp(full / 7.5, 8, 20);
-			double maxHeight = Mth.clamp(full / 5.0, 12, 30);
 			this.owner = owner;
+			this.domeHeight = (int) Mth.clamp(full * 0.6, 20, 90);
 			this.baseY = (int) Math.floor(center.y);
 			this.regrowTicks = regrowTicks;
 			int cx = (int) Math.floor(center.x);
@@ -1813,18 +1815,10 @@ public final class SkillHandler {
 					if (d > inner && d <= outer) {
 						double shape = 1.0 - (d / full) * (d / full);
 						int depth = (int) Math.round(maxDepth * shape * shape);
-						int height = (int) Math.round(maxHeight * Math.sqrt(shape));
-						int top = baseY + height;
-						BlockPos column = new BlockPos(cx + dx, baseY, cz + dz);
-						if (level.isLoaded(column)) {
-							// Everything standing in the blast goes: hills, trees and buildings, up to the real surface
-							// (capped so a mountain is cut down, not erased), and no time is wasted on empty air above it.
-							int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, cx + dx, cz + dz) - 1;
-							top = Math.min(surface, baseY + SURFACE_CAP);
-						}
-						if (top >= baseY - depth) {
-							columns.add(new int[] {cx + dx, cz + dz, top, baseY - depth, (int) (d * 100)});
-						}
+						// Whatever stands inside a dome over the blast goes: tall at the centre, curving down to the edge,
+						// so a mountain is hollowed out in a round bowl instead of cut flat. The real surface is read
+						// when the column is reached, since the chunk may only have loaded by then.
+						columns.add(new int[] {cx + dx, cz + dz, TOP_UNKNOWN, baseY - depth, (int) (d * 100), 0});
 					}
 				}
 			}
@@ -1837,13 +1831,28 @@ public final class SkillHandler {
 			// Below the bowl, keep going while there is water or lava, so a lake or the sea is drained to its bed.
 			while (column < 0 || (y < bottom && !fluidBelow())) {
 				if (column >= 0) {
-					scorch(columns.get(column), y);
+					int[] done = columns.get(column);
+					scorch(done, y, true);
+					if (done[5] == 1) {
+						scorch(done, done[2] + 1, false);
+					}
 				}
 				column++;
 				if (column >= columns.size()) {
 					return null;
 				}
 				int[] c = columns.get(column);
+				if (c[2] == TOP_UNKNOWN) {
+					double d = c[4] / 100.0 / full;
+					int dome = baseY + (int) Math.round(domeHeight * Math.sqrt(Math.max(0, 1 - d * d))) + level.random.nextInt(3);
+					if (level.isLoaded(new BlockPos(c[0], baseY, c[1]))) {
+						int surface = level.getHeight(Heightmap.Types.WORLD_SURFACE, c[0], c[1]) - 1;
+						c[2] = Math.min(dome, surface);
+						c[5] = surface > dome ? 1 : 0; // Land is left overhead: its underside gets burnt too.
+					} else {
+						c[2] = c[3] - 1; // Never generate a chunk just to blow it up: skip the column.
+					}
+				}
 				y = c[2];
 				bottom = c[3];
 			}
@@ -1855,7 +1864,7 @@ public final class SkillHandler {
 		 * Burns the floor of a finished column: a black scar that is solid charcoal and magma near the centre and
 		 * breaks up into scorched patches and streaks towards the edge, with fires left burning here and there.
 		 */
-		private void scorch(int[] c, int floorY) {
+		private void scorch(int[] c, int floorY, boolean ground) {
 			BlockPos floor = new BlockPos(c[0], floorY, c[1]);
 			BlockState state = level.getBlockState(floor);
 			if (state.isAir() || !level.getFluidState(floor).isEmpty() || state.hasBlockEntity()) {
@@ -1882,7 +1891,8 @@ public final class SkillHandler {
 				burnt = roll < 0.45 ? Blocks.SOUL_SOIL.defaultBlockState() : roll < 0.6 ? Blocks.COARSE_DIRT.defaultBlockState()
 						: roll < 0.85 ? Blocks.BLACKSTONE.defaultBlockState() : Blocks.COAL_BLOCK.defaultBlockState();
 			}
-			if (BlockChanges.replace(level, owner, floor, burnt, false, regrowTicks) && d < 0.6 && random.nextDouble() < 0.015) {
+			// The dome's roof, where it cuts into a mountain, is burnt the same way as the floor (without fires).
+			if (BlockChanges.replace(level, owner, floor, burnt, false, regrowTicks) && ground && d < 0.6 && random.nextDouble() < 0.015) {
 				BlockChanges.placeBriefly(level, owner, floor.above(), Blocks.FIRE.defaultBlockState(), Math.min(regrowTicks, 400));
 			}
 		}
