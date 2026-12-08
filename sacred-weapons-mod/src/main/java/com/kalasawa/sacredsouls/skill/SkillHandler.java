@@ -166,6 +166,9 @@ public final class SkillHandler {
 			target.invulnerableTime = 0;
 			second = target.hurtServer(level, level.damageSources().source(DamageTypes.SONIC_BOOM, null, player), total * trueShare);
 		}
+		if (first || second) {
+			wearArmor(target, amount);
+		}
 		float after = target.isAlive() ? target.getHealth() + target.getAbsorptionAmount() : 0;
 		com.kalasawa.sacredsouls.SacredSouls.LOGGER.info("[skill] {} hit {} for {} (applied: {}/{}, health {} -> {})",
 				player.getName().getString(), target.getName().getString(), total, first, second, before, after);
@@ -174,6 +177,32 @@ public final class SkillHandler {
 		level.sendParticles(ParticleTypes.CRIT, true, true, target.getX(), target.getY() + 1.0, target.getZ(), 12, 0.4, 0.5, 0.4, 0.3);
 		level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, true, true, target.getX(), target.getY() + 1.2, target.getZ(), 4, 0.3, 0.3, 0.3, 0.1);
 	}
+
+	/**
+	 * Skill damage stays magic and goes through armour, but it tears the armour apart: every hit costs each worn
+	 * piece 10 durability. Unbreaking still saves some points as usual.
+	 */
+	private static void wearArmor(LivingEntity target, float amount) {
+		if (current != null && current.skill == Skill.KING) {
+			// The Spirit King's judgement shatters every piece of armour it touches outright.
+			for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+				ItemStack piece = target.getItemBySlot(slot);
+				if (!piece.isEmpty() && piece.isDamageableItem()) {
+					piece.hurtAndBreak(piece.getMaxDamage() * 4, target, slot);
+				}
+			}
+			return;
+		}
+		int wear = WEAR_PER_HIT;
+		for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+			ItemStack piece = target.getItemBySlot(slot);
+			if (!piece.isEmpty() && piece.isDamageableItem()) {
+				piece.hurtAndBreak(wear, target, slot);
+			}
+		}
+	}
+
+	private static final int WEAR_PER_HIT = 10;
 
 	/**
 	 * A raised shield facing the caster stops a skill's hit completely, like it stops a sword. The shield pays for
@@ -287,6 +316,9 @@ public final class SkillHandler {
 		return seconds >= 60 ? (seconds / 60) + ":" + String.format("%02d", seconds % 60) : Long.toString(seconds);
 	}
 
+	/** The cast being ticked, so its hits can tell how much armour wear it has already dealt. */
+	private static Cast current;
+
 	public static void tick(MinecraftServer server) {
 		for (Iterator<Cast> it = CASTS.iterator(); it.hasNext();) {
 			Cast cast = it.next();
@@ -295,7 +327,9 @@ public final class SkillHandler {
 				it.remove();
 				continue;
 			}
+			current = cast;
 			cast.tick();
+			current = null;
 			cast.age++;
 			if (cast.done) {
 				cast.fx.killAll();
