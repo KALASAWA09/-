@@ -1,0 +1,13 @@
+{
+	"schemaVersion": 1,
+	"id": "sacredsouls-test",
+	"version": "1.0.0",
+	"name": "Sacred Souls skill capture",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": ["com.kalasawa.sacredsouls.client.SkillCaptureTest"]
+	},
+	"depends": {
+		"sacredsouls": "*"
+	}
+}

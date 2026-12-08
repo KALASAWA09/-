@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "com.kalasawa.sacredsouls.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"EntityMixin",
+		"FallingBlockEntityAccessor",
+		"LivingEntityMixin",
+		"MobAccessor",
+		"PowderSnowBlockMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
