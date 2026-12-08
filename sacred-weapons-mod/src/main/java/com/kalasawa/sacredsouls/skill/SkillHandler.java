@@ -1862,12 +1862,12 @@ public final class SkillHandler {
 			}
 		}
 
-		/** One wave's blow: eight hearts, half of it magic that no armor stops, flung outward and set alight. */
+		/** One wave's blow: seven hearts (five from the skill hit, two of plain magic), flung outward and set alight. */
 		void strikeWave(LivingEntity enemy, int index) {
-			hit(level, player, enemy, 8.0f);
+			hit(level, player, enemy, 4.0f);
 			if (enemy.isAlive()) {
 				enemy.invulnerableTime = 0;
-				enemy.hurtServer(level, level.damageSources().magic(), 8.0f);
+				enemy.hurtServer(level, level.damageSources().magic(), 4.0f);
 			}
 			enemy.igniteForSeconds(4.0f);
 			knock(enemy, start, 1.4 + index * 0.3, 0.7);
